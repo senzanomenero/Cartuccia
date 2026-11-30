@@ -1,4 +1,4 @@
-# Cartuccia — for Mac
+<h1><img src="https://github.com/user-attachments/assets/086435ab-04c0-4df7-b486-24fef1df02de" alt="Cartuccia — for Mac" width="650"></h1>
 
 A native macOS app to manage an **AYN Thor** (Android) from a Mac, over USB or Wi‑Fi: files, ROM library, sorting,
 conversions, saves, cleanup, app updates and screen mirroring. English by default, Italian optional.
@@ -8,6 +8,18 @@ unlock nothing.
 
 > **Status: 0.1 beta.** Source-available, all rights reserved — see [LICENSE](LICENSE).
 > Questions and bug reports: [issues](https://github.com/senzanomenero/Cartuccia/issues).
+
+## Screenshots
+
+<img width="1467" alt="Cartuccia — screenshot 1" src="https://github.com/user-attachments/assets/1009fe3a-e43d-4db0-8a62-1ab66e78fe17">
+
+<p>&nbsp;</p>
+
+<img width="1467" alt="Cartuccia — screenshot 2" src="https://github.com/user-attachments/assets/ddd0abbf-25d6-44c4-a18d-fe77f2956e8d">
+
+<p>&nbsp;</p>
+
+<img width="1467" alt="Cartuccia — screenshot 3" src="https://github.com/user-attachments/assets/87ffdbd6-cd15-4b2b-b31e-1371b8573a62">
 
 ## What it does
 
@@ -130,6 +142,8 @@ Keys you enter stay on the Mac in `~/Library/Application Support/Cartuccia`, rea
    - **macOS 15 and later**: close the message, open **System Settings → Privacy & Security**, scroll down and press **Open Anyway** next to Cartuccia.
    - **macOS 14**: right-click (or Control-click) Cartuccia in Applications, choose **Open**, then **Open** again.
 
+   Or run `xattr -dr com.apple.quarantine /Applications/Cartuccia.app` in Terminal.
+
    You only do this once. If you prefer, build it yourself from this source (below).
 3. On the Thor: *Settings → About device* → tap **Build number** 7 times, then *System → Developer options* → **USB debugging**.
    Connect the cable and tap **Allow**.
@@ -147,6 +161,9 @@ only after you confirm and shows its live log. It never uses `sudo` and never do
 | scrcpy | Play on Mac | `brew install scrcpy` |
 | chdman | Disc images to CHD | `brew install rom-tools` |
 | nsz | NSZ/XCZ to NSP/XCI, with your own keys, dumped from your own console | `pip install nsz==5.0.0` inside a private virtual environment in Cartuccia's data folder |
+
+> [!TIP]
+> **Optional tools** (`scrcpy`, `chdman`): installing them with Homebrew is fast on macOS 15+ (prebuilt bottles). On macOS 14 Homebrew may build them from source, which can take a long time.
 
 ## Build
 
@@ -185,3 +202,10 @@ Included in the app: **adb** (Google, Apache‑2.0), **7‑Zip** (Igor Pavlov, L
 
 Cartuccia is an independent project, not affiliated with AYN, Nintendo, Sony, Sega, Google or the authors of the
 emulators and frontends it works with. All trademarks belong to their owners.
+
+<p>&nbsp;</p>
+
+<p>
+  <a href="https://ko-fi.com/senzanomenero"><img align="right" src="https://storage.ko-fi.com/cdn/kofi5.png?v=6" alt="Support me on Ko-fi" height="44"></a>
+  <img src="https://github.com/user-attachments/assets/224efd27-515a-4eb6-bec9-2ac07e4a402b" alt="Developed by senzanomenero" height="44">
+</p>
