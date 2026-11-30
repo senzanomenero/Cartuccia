@@ -3,6 +3,8 @@
 A native macOS app to manage an **AYN Thor** (Android) from a Mac, over USB or Wi‑Fi: files, ROM library, sorting,
 conversions, saves, cleanup, app updates and screen mirroring. English by default, Italian optional.
 
+<a href="https://github.com/senzanomenero/Cartuccia/releases"><img src="https://github.com/user-attachments/assets/e8982aa4-47a4-4f7d-ae00-c3fc7850c0a1" alt="Download for macOS" height="44"></a>
+
 Free. If you like it you can support it on [Ko-fi](https://ko-fi.com/senzanomenero) — donations are voluntary and
 unlock nothing.
 
