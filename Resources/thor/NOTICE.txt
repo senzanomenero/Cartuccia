@@ -1,0 +1,7 @@
+nszrs — nsz-rs 0.3.0, MIT License
+https://crates.io/crates/nsz-rs · https://github.com/alucryd/oxyromon
+A Rust port of nsz by Nico Bosshard (https://github.com/nicoboss/nsz).
+
+Built unmodified with Scripts/build_thor_tools.sh for aarch64-unknown-linux-musl. The app copies it to
+/data/local/tmp/cartuccia on the Thor only when the user asks to convert an NSZ there.
+Full license texts: nszrs-LICENSES.txt

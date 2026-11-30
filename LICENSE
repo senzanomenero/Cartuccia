@@ -1,0 +1,41 @@
+Cartuccia — Source-Available License (All Rights Reserved)
+
+Copyright (c) 2026 senzanomenero. All rights reserved.
+
+The source code of Cartuccia is published so that anyone can read it and check what the app does.
+It is NOT open source. "The Software" means the source code, the compiled app, the artwork, the sounds and the
+documentation in this repository, except the third-party components listed in THIRD_PARTY.md.
+
+1. What you may do
+   a) Use the compiled app, as distributed by the author, for personal, non-commercial purposes, free of charge.
+   b) Read and study the source code in order to verify it, including for security review.
+   c) Build the unmodified source code on your own computer, only to verify it or for your own personal use.
+   d) Quote short excerpts of the source code when reporting a bug or discussing a security issue.
+
+2. What you may not do without the author's prior written permission
+   a) Copy, redistribute, publish, mirror, sublicense, rent or sell the Software, in source or compiled form, in whole
+      or in part.
+   b) Modify the Software or create derivative works, or use its code or artwork in other projects.
+   c) Use the Software for commercial purposes.
+   d) Remove or alter copyright notices, or present the Software as your own.
+
+   Where the terms of a hosting service (for example GitHub) give its users rights that cannot be excluded, such as
+   viewing and forking a public repository inside that service, those rights are limited to what those terms require.
+
+3. Contributions
+   Issues and suggestions are welcome. By submitting code or other material you allow the author to use it in the
+   Software without restrictions or compensation.
+
+4. Third-party components
+   Each component listed in THIRD_PARTY.md keeps its own license, which prevails over this one for that component.
+
+5. No warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. TO THE MAXIMUM EXTENT PERMITTED
+   BY LAW, THE AUTHOR IS NOT LIABLE FOR ANY CLAIM, DAMAGE, LOSS OF DATA OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR
+   ITS USE.
+
+6. Termination
+   These permissions end automatically if you do not comply with this license.
+
+Cartuccia is an independent project. It is not affiliated with, endorsed by or sponsored by AYN, Nintendo, Sony, Sega,
+Google, Ko-fi or the authors of the emulators and frontends it works with. All trademarks belong to their owners.

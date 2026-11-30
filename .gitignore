@@ -1,0 +1,47 @@
+# macOS / editors
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+.vscode/
+.idea/
+
+# build output
+.build/
+.swiftpm/
+*.app/
+*.dmg
+*.zip
+dist/
+__pycache__/
+*.pyc
+
+# downloaded or locally built binaries (never committed)
+Resources/bin/
+Resources/thor/nszrs
+
+# secrets and user data
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision
+prod.keys
+title.keys
+fonti-immagini.json
+
+# local assistant settings
+.claude/
+
+# third-party audio used only as a measuring reference
+*.mp3
+
+# brand kit as downloaded (only Resources/Kofi/kofi_symbol.png is used)
+kofi_brandasset/
+
+# internal notes (kept out of the published repository)
+CLAUDE.md
+LEGGIMI.md
+docs/
+Legacy/
+Design/
