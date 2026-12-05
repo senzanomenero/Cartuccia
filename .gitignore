@@ -19,6 +19,8 @@ __pycache__/
 # downloaded or locally built binaries (never committed)
 Resources/bin/
 Resources/thor/nszrs
+# emulator icons belong to their projects: generated from official sources, never committed
+Resources/EmulatorIcons/
 
 # secrets and user data
 .env
@@ -45,3 +47,5 @@ LEGGIMI.md
 docs/
 Legacy/
 Design/
+MORNING_REVIEW*.md
+TOOLBAR_NOTES.md

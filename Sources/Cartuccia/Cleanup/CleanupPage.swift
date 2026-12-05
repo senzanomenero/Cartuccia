@@ -263,7 +263,7 @@ struct CleanupPage: View {
     @EnvironmentObject var device: DeviceManager
     let close: () -> Void
     /// Testo del pulsante per tornare («Ayn Thor» nella panoramica, «Indietro» nella barra dei menu).
-    var backLabel = L("Ayn Thor")
+    var backLabel = L("AYN Thor")
     @State private var managing: String?
     @State private var shown = false
     @ObservedObject var chd = ChdModel.shared

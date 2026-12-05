@@ -189,7 +189,7 @@ import Testing
     @Test func noHardcodedItalian() {
         // non sono testi dell'interfaccia: testi di Android letti dallo schermo, parole dei nomi dei file, cartelle e file sul Mac
         let skipFiles: Set<String> = ["ThorScreen.swift", "CleanName.swift", "GameDetails.swift", "MultiDisc.swift", "ESDELaunch.swift"]
-        let allowed: Set<String> = ["Backup salvataggi/\u{0}", "Cartuccia/Backup salvataggi", "Cartuccia/Spostati dal Thor", "Salvataggi senza gioco",
+        let allowed: Set<String> = ["Backup salvataggi/\u{0}", "Backup salvataggi", "Cartuccia/Backup salvataggi", "Cartuccia/Spostati dal Thor", "Salvataggi senza gioco", "Storico salvataggi",
             "Pokemon - Versione ", "Pokémon - Versione ", "giochi", "nome", "cartelle", "estensioni", "sistemi", "regole", "strumenti", "rosso fuoco",
             "verde foglia", "salvataggi", "BIOS…", "invio-\u{0}.sav", "indice-\u{0}.json", "Titolo", "Box - Front - Reconstructed", "PCE", "< 1 min", "Icone", "Copertine"]
         // parole che esistono solo nelle chiavi italiane, mai nelle traduzioni
@@ -221,7 +221,7 @@ import Testing
         let identifiers: Set<String> = ["Sfondo", "Gioco", "Titolo", "Copertina", "Icona", "Quadrata", "Cartuccia", "Disco", "Scatola 3D", "Dal Mac", "Tutto", "Niente",
             "In modo intelligente",
             // cartelle di Cartuccia sul Mac (nomi veri)
-            "Salvataggi senza gioco", "Icone", "Copertine", "Spostati dal Thor"]
+            "Salvataggi senza gioco", "Icone", "Copertine", "Spostati dal Thor", "Backup APK"]
         for l in Self.sources where Self.en[l.text] != nil && !identifiers.contains(l.text) && l.text.first?.isUppercase == true {
             let b = l.before.trimmingCharacters(in: CharacterSet(charactersIn: "\n\t "))
             let spaced = l.before

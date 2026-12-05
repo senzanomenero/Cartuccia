@@ -82,6 +82,7 @@ struct DuplicatesView: View {
             Toggle("", isOn: Binding(get: { toDelete.contains(f.path) },
                                      set: { if $0 { toDelete.insert(f.path) } else { toDelete.remove(f.path) } }))
                 .labelsHidden()
+                .toggleStyle(.cartucciaCheckboxOnly)
                 .disabled(isLastKept)
                 .help(isLastKept ? "Almeno una copia resta" : "Segna da eliminare")
             ConsoleIcon(folderName: f.folder, size: 22)

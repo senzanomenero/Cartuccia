@@ -15,6 +15,7 @@ struct SortingPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            ApkStatusLine()
             Divider()
             ZStack {
                 if model.items.isEmpty { dropZone } else { list }
@@ -27,7 +28,7 @@ struct SortingPanel: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            .itemDrop(model.explorer, targeted: $targeted) { model.add($0) }
+            .itemDrop(model.explorer, targeted: $targeted) { receive($0) }
             Divider()
             footer
         }
@@ -89,14 +90,34 @@ struct SortingPanel: View {
                 .font(.system(size: 44))
                 .foregroundStyle(.secondary)
             Text("Trascina qui le ROM").font(.title3)
-            Text("Dal Finder o dall'esplora file: riconosco la console di ogni file e ti mostro dove finirà.")
+            Text("Dal Finder o dall'esplora file: riconosco la console di ogni file e ti mostro dove finirà. Le app Android (.apk, .apks, .xapk, .apkm) si installano sul Thor.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .font(.callout)
-            Button("Scegli file…") { chooseFiles() }
+            // due pulsanti gemelli: stessa pillola, stessa larghezza
+            VStack(spacing: 8) {
+                Button { chooseFiles() } label: {
+                    Label("Scegli file…", systemImage: "folder").frame(minWidth: 140)
+                }
+                Button { RomPatchModel.shared.open(explorer: model.explorer) } label: {
+                    Label("Applica patch…", systemImage: "bandage").frame(minWidth: 140)
+                }
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.regular)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Rilascio nello Smistamento: le patch (con l'eventuale ROM) aprono la pagina «Applica patch», il resto si smista.
+    /// Anche le app Android si installano da qui (un solo punto per tutto ciò che va sul Thor).
+    func receive(_ drops: [DropItem]) {
+        let urls = drops.compactMap(\.url).filter(\.isFileURL)
+        let keep = Set(SortingRouter.route(urls, model: model))
+        let rest = drops.filter { d in d.url.map { !$0.isFileURL || keep.contains($0) } ?? true }
+        if !rest.isEmpty { model.add(rest) }
     }
 
     func chooseFiles() {
@@ -105,7 +126,7 @@ struct SortingPanel: View {
         p.canChooseDirectories = true
         p.allowsMultipleSelection = true
         p.prompt = L("Aggiungi")
-        if p.runModal() == .OK { model.add(p.urls.compactMap(ExplorerModel.localItem)) }
+        if p.runModal() == .OK { model.add(SortingRouter.route(p.urls, model: model).compactMap(ExplorerModel.localItem)) }
     }
 
     // MARK: elenco a gruppi
@@ -202,7 +223,7 @@ struct SortingPanel: View {
                             Label("Serve prod.keys per le conversioni Switch", systemImage: "key.fill")
                                 .foregroundStyle(.orange)
                             Spacer()
-                            SettingsLink { Text("Impostazioni…") }
+                            Button("Impostazioni…") { AppSettings.open() }
                         }
                     }
                 }
@@ -225,20 +246,20 @@ struct SortingPanel: View {
             }
             if s.thorConversions > 0 {
                 Toggle("Dopo la conversione elimina per sempre gli NSZ dal Thor", isOn: $model.deleteThorNSZ)
-                    .toggleStyle(.checkbox).font(.callout)
+                    .toggleStyle(.cartucciaCheckbox).font(.callout)
                     .help("Spento: gli NSZ restano sul Thor accanto agli NSP. Android non ha il cestino.")
             }
             NewGameArtRow()
             HStack {
                 Toggle("Nomi puliti", isOn: $model.cleanNames)
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.cartucciaCheckbox)
                     .font(.callout)
                     .help("I giochi che arrivano dal Mac vengono salvati con un nome semplice (es. «Mario Kart 8 Deluxe.nsp»). I file già sul Thor non vengono rinominati.")
                 Toggle("Salta già presenti", isOn: $model.skipExisting)
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.cartucciaCheckbox)
                     .font(.callout)
                 Toggle(".m3u", isOn: $model.autoPlaylists)
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.cartucciaCheckbox)
                     .font(.callout)
                     .help("Per i giochi a più dischi («Gioco (Disc 1)», «(Disc 2)»…) crea da sola la playlist .m3u nella cartella di destinazione.")
                 Spacer()
@@ -537,8 +558,10 @@ struct ConsolePicker: View {
             .frame(height: 300)
             if !exts.isEmpty {
                 Toggle("Ricorda per i file .\(exts.joined(separator: ", ."))", isOn: $rememberExt)
+                    .toggleStyle(.cartucciaCheckbox)
             }
             Toggle("Ricorda per la cartella di origine", isOn: $rememberSource)
+                .toggleStyle(.cartucciaCheckbox)
         }
         .padding(14)
         .frame(width: 420)
@@ -575,5 +598,27 @@ struct YellowPill: ButtonStyle {
             .padding(.horizontal, small ? 10 : 12).frame(height: small ? 24 : 28)
             .background(Capsule().fill(ThorHome.yellow.opacity(configuration.isPressed ? 0.8 : 1)))
             .contentShape(Capsule())
+    }
+}
+
+/// Avanzamento ed esito dell'installazione di app Android avviata dallo Smistamento.
+struct ApkStatusLine: View {
+    @ObservedObject var apk = ApkManager.shared
+
+    var body: some View {
+        if apk.busy || apk.message != nil {
+            HStack(spacing: 8) {
+                if apk.busy { ProgressView().controlSize(.small) }
+                else { Image(systemName: "shippingbox.fill").foregroundStyle(Color.cartuccia) }
+                Text(apk.busy ? apk.step : apk.message ?? "").font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if !apk.busy {
+                    Button { apk.message = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.borderless).foregroundStyle(.secondary).iconHelp(L("Chiudi"))
+                }
+            }
+            .padding(.horizontal, 12).padding(.bottom, 8)
+        }
     }
 }

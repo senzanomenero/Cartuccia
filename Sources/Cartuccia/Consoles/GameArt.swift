@@ -79,8 +79,7 @@ final class GameArtStore: ObservableObject {
     static let cocoonPreferred = ["icon", "covers", "cover", "boxart", "box2dfront", "hero", "screenshots", "titlescreens"]
 
     static var cacheDirectory: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.senzanomenero.cartuccia/arte", isDirectory: true)
+        BackupFolders.cache.appendingPathComponent("arte", isDirectory: true)
     }
     static var customDirectory: URL { RulesStore.directory.appendingPathComponent("Copertine", isDirectory: true) }
     static var choicesURL: URL { RulesStore.directory.appendingPathComponent("copertine.json") }
@@ -160,8 +159,7 @@ final class GameArtStore: ObservableObject {
 
     private struct ScanSnapshot: Codable { var index: [String: [String: [String: String]]]; var packs: [String: Set<String>] }
     nonisolated private static func scanSnapshotURL(_ serial: String) -> URL {
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.senzanomenero.cartuccia/libreria", isDirectory: true)
+        let dir = BackupFolders.cache.appendingPathComponent("libreria", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent(serial.replacingOccurrences(of: "/", with: "_") + "-immagini.json")
     }

@@ -4,7 +4,7 @@ import ADBKit
 import CartucciaCore
 
 /// Rinomina "pulita" dei giochi sul Thor. Insieme alla ROM vengono rinominati i file che
-/// gli emulatori e il frontend legano al suo nome: salvataggi (.sav/.srm/stati), backup di PokeLock,
+/// gli emulatori e il frontend legano al suo nome: salvataggi (.sav/.srm/stati), backup di PokeDaisy,
 /// salvataggi di RetroArch e immagini di Cocoon/ES-DE. Prima si mostra un'anteprima.
 struct RenameEntry: Identifiable {
     let id = UUID()
@@ -78,8 +78,8 @@ enum CleanRenamePlanner {
     static func newBackupFolder() -> URL {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return AppFolders.documents
-            .appendingPathComponent("Backup salvataggi/\(f.string(from: Date()))", isDirectory: true)
+        return BackupFolders.location(.saves)
+            .appendingPathComponent("\(f.string(from: Date()))", isDirectory: true)
     }
 
     /// Copia sul Mac i salvataggi coinvolti (più memory card e stati PS2, per scrupolo) mantenendo i percorsi.
@@ -171,6 +171,9 @@ enum CleanRenamePlanner {
                     throw error
                 }
                 GameOriginStore.noteRename(from: e.item.path, to: target, size: e.item.size)
+                // emulatore scelto e «non mostrare più» seguono il nuovo nome
+                let (old, new) = (e.item.path, target)
+                Task { @MainActor in LaunchPrefsStore.shared.moved(from: old, to: new) }
                 done += 1
                 comps += moved.count
             } catch {
@@ -247,12 +250,12 @@ struct CleanRenameSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Rinomina in modo pulito").font(.title3.bold())
-            Text("Insieme ai giochi rinomino anche i file legati al loro nome: salvataggi (anche quelli di RetroArch e i backup di PokeLock) e immagini di Cocoon. Nulla viene sovrascritto.")
+            Text("Insieme ai giochi rinomino anche i file legati al loro nome: salvataggi (anche quelli di RetroArch e i backup di PokeDaisy) e immagini del frontend. Nulla viene sovrascritto.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             List {
                 ForEach($plan) { $e in
                     HStack(alignment: .top, spacing: 10) {
-                        Toggle("", isOn: $e.include).labelsHidden()
+                        Toggle("", isOn: $e.include).labelsHidden().toggleStyle(.cartucciaCheckboxOnly)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(e.item.name).font(.caption).foregroundStyle(.secondary).strikethrough()
                                 .lineLimit(1).truncationMode(.middle)

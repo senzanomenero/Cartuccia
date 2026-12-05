@@ -15,6 +15,7 @@ struct CartucciaApp: App {
 
     init() {
         AppLanguage.applyAtLaunch()   // per prima: lingua dei testi (inglese salvo scelta)
+        DiagnosticLog.shared.info("app", "launch \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")")
         // Colore d'accento di sistema SOLO per questa app (selezioni di liste e tabelle, controlli AppKit):
         // viola invece del blu, vicino all'indaco del logo. Le preferenze dell'app hanno la precedenza su quelle globali.
         // Liquid Glass del pannello Gioco e tema non sono più regolabili: tornano ai valori predefiniti.
@@ -26,6 +27,7 @@ struct CartucciaApp: App {
             Task { @MainActor in exit(await SelfTest.run()) }
             RunLoop.main.run()
         }
+        EmulatorIconGenerator.runIfAsked()   // `--icone-emulatori <cartella>`
         #endif
         ExplorerModel.cleanDragTemp()
         let d = DeviceManager()
@@ -58,6 +60,7 @@ struct CartucciaApp: App {
                 .task { device.start() }
                 .onAppear {
                     AppTheme.apply(); AppIconChoice.apply()
+                    AppUpdater.shared.checkAtLaunchIfDue()
                 }
                 .tint(Color.cartuccia)
                 // File aperti da fuori (icona nel Dock, «Apri con»).
@@ -70,7 +73,13 @@ struct CartucciaApp: App {
         }
         .defaultSize(width: 1240, height: 780)
         .commands {
-            CommandGroup(replacing: .appInfo) { AboutCommand() }
+            CommandGroup(replacing: .appInfo) {
+                AboutCommand()
+                UpdateCommand(explorer: explorer)
+            }
+            CommandGroup(after: .help) {
+                Button(L("Esporta il registro diagnostico…")) { AppUpdater.exportLog() }
+            }
             // ⌘, apre la pagina «Cartuccia» nella finestra; senza Thor (niente barra laterale) la finestra Impostazioni.
             CommandGroup(replacing: .appSettings) { SettingsCommand(explorer: explorer) }
             CommandGroup(after: .newItem) {
@@ -83,6 +92,11 @@ struct CartucciaApp: App {
                     .disabled(explorer.selectedItems.count != 1 && explorer.quickLookURL == nil)
                 Button(L("Crea playlist .m3u…")) { explorer.showPlaylists = true }
                     .disabled(explorer.place == nil || explorer.deviceUnavailable)
+                Button(L("Applica una patch a una ROM…")) {
+                    // Con il Thor collegato: pagina dedicata nel riquadro centrale; senza, i pannelli di scelta.
+                    if explorer.serial != nil { RomPatchModel.shared.open(explorer: explorer); MainWindow.shared.show() }
+                    else { RomPatcher.run() }
+                }
                 Button(L("Cambia immagine…")) { explorer.artItem = explorer.selectedItems.first }
                     .keyboardShortcut("i", modifiers: [.command, .option])
                     .disabled(explorer.selectedItems.count != 1 || explorer.selectedItems.first?.isGame != true)
@@ -126,7 +140,7 @@ struct CartucciaApp: App {
                     .disabled(explorer.selectedItems.count != 1)
                 Divider()
                 // Le quattro pagine della barra laterale: ⌥⌘1–4 (⌘1–3 sono già della vista, come nel Finder)
-                Button(L("Ayn Thor")) { explorer.openThorPage() }
+                Button(L("AYN Thor")) { explorer.openThorPage() }
                     .keyboardShortcut("1", modifiers: [.command, .option])
                     .disabled(explorer.serial == nil)
                 if let s = explorer.serial {
@@ -181,11 +195,15 @@ struct CartucciaApp: App {
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)
         .defaultPosition(.center)
-        Settings {
+        // Finestra delle impostazioni senza Thor. Non è una scena `Settings`: quella aggiunge da sé una seconda voce
+        // «Impostazioni…» nel menu Cartuccia, accanto a quella di `SettingsCommand`.
+        Window(L("Impostazioni"), id: AppSettings.windowID) {
             SettingsView()
                 .environmentObject(device)
                 .tint(Color.cartuccia)
         }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
     }
 }
 
@@ -208,6 +226,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         return .terminateLater
     }
+
+    /// Tasto destro sull'icona nel Dock: con lo schermo aperto, richiama le finestre del Thor e la tastiera.
+    @MainActor func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        guard !MirrorState.shared.openScreens.isEmpty else { return nil }
+        let m = NSMenu()
+        // «Schermo superiore/inferiore» solo con «Due monitor»
+        let screens = MirrorState.shared.bringable
+        for sc in screens {
+            let i = NSMenuItem(title: sc.title, action: #selector(dockBringScreen(_:)), keyEquivalent: "")
+            i.target = self
+            i.tag = sc.rawValue
+            m.addItem(i)
+        }
+        if !screens.isEmpty { m.addItem(.separator()) }
+        let k = NSMenuItem(title: L("Tastiera…"), action: #selector(dockKeyboard), keyEquivalent: "")
+        k.target = self
+        m.addItem(k)
+        return m
+    }
+
+    @MainActor @objc func dockBringScreen(_ item: NSMenuItem) {
+        if let sc = ScreenMirror.Screen(rawValue: item.tag) { ScreenMirror.bring(sc) }
+    }
+    @MainActor @objc func dockKeyboard() { KeyControlsHUD.show() }
 
     func applicationWillTerminate(_ notification: Notification) {
         ScreenMirror.closeForQuit()
@@ -279,21 +321,46 @@ final class IncomingFiles: ObservableObject {
 
 
 
-struct SettingsCommand: View {
+/// Impostazioni, da un posto solo: con il Thor la pagina «Cartuccia» nella finestra, senza la finestra «Impostazioni».
+@MainActor enum AppSettings {
+    static let windowID = "settings"
+    static weak var explorer: ExplorerModel?
+    /// Impostato da `SettingsCommand` (openWindow esiste solo dentro le viste).
+    static var windowOpener: (() -> Void)?
+
+    static func open() {
+        NSApp.activate()
+        if let e = explorer, e.serial != nil {
+            e.thorPanel = .cartuccia
+            MainWindow.shared.show()
+        } else {
+            windowOpener?()
+        }
+    }
+}
+
+/// «Controlla aggiornamenti…»: apre Cartuccia → Altro (dove si vede l'esito) e controlla.
+struct UpdateCommand: View {
     @ObservedObject var explorer: ExplorerModel
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        Button(L("Impostazioni…")) {
-            if explorer.serial != nil {
-                explorer.thorPanel = .cartuccia
-                NSApp.activate()
-                MainWindow.shared.show()
-            } else {
-                openSettings()
-            }
+        Button(L("Controlla aggiornamenti…")) {
+            AppSettings.open()
+            Task { await AppUpdater.shared.check() }
         }
-        .keyboardShortcut(",", modifiers: .command)
+    }
+}
+
+/// L'unica voce «Impostazioni…» (⌘,) del menu Cartuccia.
+struct SettingsCommand: View {
+    @ObservedObject var explorer: ExplorerModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let _ = AppSettings.explorer = explorer
+        let _ = AppSettings.windowOpener = { openWindow(id: AppSettings.windowID) }
+        Button { AppSettings.open() } label: { Label(L("Impostazioni…"), systemImage: "gearshape") }
+            .keyboardShortcut(",", modifiers: .command)
     }
 }
 

@@ -512,7 +512,7 @@ struct ThorMenuBarPanel: View {
             }
             .frame(width: 38, height: 38)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Ayn Thor").font(.system(size: 16, weight: .bold))
+                Text("AYN Thor").font(.system(size: 16, weight: .bold))
                 Text(subtitle).font(.caption).foregroundStyle(hot ? Color(hex: 0xFF8A8A) : .white.opacity(0.6)).lineLimit(1)
             }
             Spacer()

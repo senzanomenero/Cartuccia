@@ -78,6 +78,10 @@ for l in Resources/Localization/*.lproj; do
 done
 
 # Selectable app icons
+# icone degli emulatori del catalogo (generate dalle fonti ufficiali, non nel repository)
+if [ -d Resources/EmulatorIcons ]; then
+  cp -R Resources/EmulatorIcons "$APP/Contents/Resources/EmulatorIcons"
+fi
 if [ -d Resources/AppIcons ]; then
   cp -R Resources/AppIcons "$APP/Contents/Resources/AppIcons"
 fi
@@ -90,22 +94,24 @@ elif [ "${STRICT:-0}" != 0 ]; then
   echo "✗ Resources/thor/nszrs is missing: run Scripts/build_thor_tools.sh" >&2; exit 1
 fi
 
-# Official adb and 7zz (downloaded and checked by the script, never committed)
+# Official adb, 7zz and scrcpy (downloaded and checked by the script, never committed).
+# scrcpy goes to Contents/Resources/scrcpy, where "Play on Mac" looks first (ScrcpyLocator).
 if bash Scripts/fetch_tools.sh; then
   mkdir -p "$APP/Contents/Resources/bin"
   cp Resources/bin/adb Resources/bin/7zz "$APP/Contents/Resources/bin/"
   chmod 755 "$APP/Contents/Resources/bin/adb" "$APP/Contents/Resources/bin/7zz"
+  cp -R Resources/bin/scrcpy "$APP/Contents/Resources/scrcpy"
   cp -R Resources/bin/licenses "$APP/Contents/Resources/licenses"
 else
-  [ "${STRICT:-0}" = 0 ] || { echo "✗ adb and 7zz could not be downloaded and verified" >&2; exit 1; }
-  echo "⚠️  adb and 7zz not included: the app will look for them on this Mac."
+  [ "${STRICT:-0}" = 0 ] || { echo "✗ adb, 7zz and scrcpy could not be downloaded and verified" >&2; exit 1; }
+  echo "⚠️  adb, 7zz and scrcpy not included: the app will look for them on this Mac."
 fi
 mkdir -p "$APP/Contents/Resources/licenses"
-for f in LICENSE THIRD_PARTY.md Resources/thor/nszrs-LICENSES.txt; do
+for f in LICENSE THIRD_PARTY.md Resources/thor/nszrs-LICENSES.txt Resources/licenses/scrcpy-components.txt; do
   [ -f "$f" ] && cp "$f" "$APP/Contents/Resources/licenses/$(basename "$f")"
 done
 
-VERSION="0.1 beta"
+VERSION="0.2"
 # Types accepted by dropping on the Dock icon. Rank "None": Cartuccia never becomes the default app for them.
 EXTS=""
 if [ -f Resources/rom-extensions.txt ]; then
@@ -123,7 +129,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>it</string></array>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -187,9 +193,33 @@ cat > "$APP/Contents/Resources/it.lproj/InfoPlist.strings" <<'STRINGS'
 STRINGS
 printf '"Send to Thor with Cartuccia" = "Invia al Thor con Cartuccia";\n' > "$APP/Contents/Resources/it.lproj/ServicesMenu.strings"
 
+# Signing identity. A constant identity keeps macOS permissions (Documents, local network, removable volumes) across
+# builds: with ad-hoc signing every build looks like a new app. Set CARTUCCIA_SIGN_IDENTITY to the name of a code-signing
+# certificate in your keychain (see docs/Firma.md); without it, or if it is not found, the build is signed ad-hoc.
+SIGN="-"
+if [ -n "${CARTUCCIA_SIGN_IDENTITY:-}" ]; then
+  if security find-certificate -c "$CARTUCCIA_SIGN_IDENTITY" >/dev/null 2>&1; then
+    SIGN="$CARTUCCIA_SIGN_IDENTITY"
+    echo "→ Signing with \"$SIGN\""
+  else
+    echo "⚠️  Certificate \"$CARTUCCIA_SIGN_IDENTITY\" not found in the keychain: signing ad-hoc."
+  fi
+fi
+sign() {   # path
+  codesign --force --timestamp=none -s "$SIGN" "$1" || {
+    [ "$SIGN" = "-" ] && return 1
+    echo "⚠️  Signing with \"$SIGN\" failed: signing ad-hoc."; SIGN="-"; codesign --force -s - "$1"; }
+}
+
 # Nested code first, then the app. No --deep: Google's signature on adb must stay as it is.
-[ -f "$APP/Contents/Resources/ThorMenu.dylib" ] && codesign --force -s - "$APP/Contents/Resources/ThorMenu.dylib"
-codesign --force -s - "$APP"
+[ -f "$APP/Contents/Resources/ThorMenu.dylib" ] && sign "$APP/Contents/Resources/ThorMenu.dylib"
+[ -f "$APP/Contents/Resources/bin/7zz" ] && sign "$APP/Contents/Resources/bin/7zz"
+if [ -d "$APP/Contents/Resources/scrcpy" ]; then
+  while IFS= read -r f; do
+    file -b "$f" | grep -q "Mach-O" && sign "$f"
+  done < <(find "$APP/Contents/Resources/scrcpy" -type f)
+fi
+sign "$APP"
 codesign --verify --strict "$APP"
 
 echo

@@ -829,6 +829,9 @@ struct ItemMenu: View {
             // Giochi: preferiti e gruppi (solo in Cartuccia, sul Thor non cambia nulla).
             let games = ids.compactMap { id in (model.searchResults ?? model.displayedItems).first { $0.id == id } }
                 .filter { $0.isGame == true }
+            if one, let g = games.first, g.source.isDevice {
+                LaunchMenu(item: g, client: model.device.client)
+            }
             if !games.isEmpty {
                 CollectionMenu(paths: games.map(\.path))
                 Divider()

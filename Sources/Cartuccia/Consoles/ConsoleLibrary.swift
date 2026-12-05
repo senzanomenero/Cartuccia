@@ -146,8 +146,7 @@ final class ConsoleLibrary: ObservableObject {
 
     private struct Snapshot: Codable { var root: String; var folders: [ConsoleFolder]; var files: [Duplicates.File] }
     nonisolated private static func snapshotURL(_ serial: String) -> URL {
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.senzanomenero.cartuccia/libreria", isDirectory: true)
+        let dir = BackupFolders.cache.appendingPathComponent("libreria", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent(serial.replacingOccurrences(of: "/", with: "_") + ".json")
     }
@@ -256,8 +255,7 @@ final class IconStore: ObservableObject {
     static var logoCredit: String { L("Loghi: tema «Canvas» di Siddy212 (CC0); i marchi appartengono ai rispettivi proprietari.") }
 
     static var logoCache: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.senzanomenero.cartuccia/loghi-canvas", isDirectory: true)
+        BackupFolders.cache.appendingPathComponent("loghi-canvas", isDirectory: true)
     }
 
     static func canvasURL(_ variant: String, _ id: String) -> URL? {
@@ -375,8 +373,7 @@ final class IconStore: ObservableObject {
     }
 
     static var cacheDirectory: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.senzanomenero.cartuccia/icone", isDirectory: true)
+        BackupFolders.cache.appendingPathComponent("icone", isDirectory: true)
     }
 
     private var userMemo: [String: NSImage?] = [:]

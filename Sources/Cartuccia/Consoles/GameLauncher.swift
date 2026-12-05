@@ -76,10 +76,48 @@ import CartucciaCore
         self.loadedSerial = client.serial
     }
 
-    func plan(for path: String) -> Result<GameLaunch.Plan, GameLaunch.Problem> {
+    /// Quale emulatore usare: la scelta salvata per il gioco, «Automatico» o uno preciso.
+    enum Choice: Equatable {
+        case saved, automatic
+        case emulator(String)
+    }
+
+    private func systemID(_ path: String) -> String {
+        ConsoleLibrary.shared.system(forFolder: RemotePath.name(RemotePath.parent(path)))
+    }
+
+    /// Emulatori adatti al gioco e installati sul Thor (vuoto finché il Thor non è stato letto).
+    func options(for path: String) -> [GameLaunch.Option] {
+        guard loadedSerial != nil else { return [] }
+        return GameLaunch.options(path: path, log: log, catalog: Self.catalog, installed: installed,
+                                  systemID: systemID(path))
+    }
+
+    /// Scelta salvata per il gioco, confrontata con gli emulatori installati.
+    func decision(for path: String) -> LaunchPrefs.Decision {
+        LaunchPrefsStore.shared.decision(for: path,
+                                         available: loadedSerial == nil ? nil : Set(options(for: path).map(\.package)))
+    }
+
+    func emulator(for path: String, _ choice: Choice) -> String? {
+        switch choice {
+        case .saved: return decision(for: path).emulator
+        case .automatic: return nil
+        case .emulator(let p): return p
+        }
+    }
+
+    func plan(for path: String, choice: Choice = .saved) -> Result<GameLaunch.Plan, GameLaunch.Problem> {
         GameLaunch.plan(path: path, log: log, grants: grants, quote: AndroidShell.quote,
                         catalog: Self.catalog, installed: installed, allFiles: allFiles,
-                        systemID: ConsoleLibrary.shared.system(forFolder: RemotePath.name(RemotePath.parent(path))))
+                        systemID: systemID(path), preferred: emulator(for: path, choice))
+    }
+
+    /// Voce «Automatico · Eden»: dice quale emulatore userebbe la scelta automatica.
+    func automaticTitle(for path: String) -> String {
+        guard case .success(let p) = plan(for: path, choice: .automatic) else { return L("Automatico") }
+        let name = options(for: path).first { $0.package == p.package }?.name ?? p.player
+        return L("Automatico · \(name)")
     }
 
     /// Spiegazione breve per chi non è tecnico.
@@ -104,14 +142,15 @@ import CartucciaCore
     }
 
     /// Avvia il gioco. `stream` = apre anche lo schermo sul Mac.
-    func play(_ item: FileItem, client: ADBClient, stream: Bool) async {
-        await play(path: item.path, name: item.displayName, client: client, stream: stream)
+    func play(_ item: FileItem, client: ADBClient, stream: Bool, choice: Choice = .saved) async {
+        await play(path: item.path, name: item.displayName, client: client, stream: stream, choice: choice)
     }
 
-    func play(path: String, name: String, client: ADBClient, stream: Bool) async {
+    /// `choice` = .saved: scelta salvata per il gioco (o «Automatico» se manca o l'emulatore non c'è più).
+    func play(path: String, name: String, client: ADBClient, stream: Bool, choice: Choice = .saved) async {
         await load(client, force: true)
         let plan: GameLaunch.Plan
-        switch self.plan(for: path) {
+        switch self.plan(for: path, choice: choice) {
         case .failure(let p): await manual(p, client: client, stream: stream); return
         case .success(let p): plan = p
         }
@@ -147,7 +186,7 @@ import CartucciaCore
         launching = path
         defer { launching = nil }
         let out = await Task.detached {
-            try? client.shell("input keyevent KEYCODE_WAKEUP; am start \(plan.arguments)", timeout: 30).output
+            ScreenMirror.noteWakeState(client); return try? client.shell("input keyevent KEYCODE_WAKEUP; am start \(plan.arguments)", timeout: 30).output
         }.value
         let refused = Self.refused(out)
         // l'emulatore deve comparire davanti entro qualche secondo (alcuni rifiutano in silenzio)
@@ -189,7 +228,7 @@ import CartucciaCore
         a.addButton(withTitle: canOpen ? L("Annulla") : "OK")
         guard canOpen, a.runModal() == .alertFirstButtonReturn, let pkg else { if !canOpen { a.runModal() }; return }
         _ = await Task.detached {
-            try? client.shell("input keyevent KEYCODE_WAKEUP; monkey -p \(AndroidShell.quote(pkg)) -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; true", timeout: 20)
+            ScreenMirror.noteWakeState(client); return try? client.shell("input keyevent KEYCODE_WAKEUP; monkey -p \(AndroidShell.quote(pkg)) -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; true", timeout: 20)
         }.value
         if stream { ScreenMirror.openDefault(serial: client.serial) }
     }
@@ -253,7 +292,7 @@ import CartucciaCore
                         stream: Bool) async {
         let args = open.task.resumeArguments(quote: AndroidShell.quote)
         let out = await Task.detached {
-            try? client.shell("input keyevent KEYCODE_WAKEUP; am start \(args)", timeout: 30).output
+            ScreenMirror.noteWakeState(client); return try? client.shell("input keyevent KEYCODE_WAKEUP; am start \(args)", timeout: 30).output
         }.value
         var front = false
         for _ in 0..<6 {
@@ -281,26 +320,53 @@ import CartucciaCore
         return out.contains(" " + pkg + "/")
     }
 
-    /// Doppio clic su un gioco nella Cartella ROM: chiede conferma e avvia (sul Thor e sul Mac).
+    /// Doppio clic su un gioco e «▶» del pannello: chiede conferma (con «Avvia con:» se ci sono più emulatori) e avvia
+    /// sul Thor e sul Mac. Senza conferma se l'utente l'ha tolta per QUESTO gioco, salvo che l'emulatore scelto sia
+    /// stato disinstallato: allora si chiede di nuovo.
     func confirmAndPlay(_ item: FileItem, client: ADBClient) async {
         await load(client)
-        let p: GameLaunch.Plan
-        switch plan(for: item.path) {
-        case .failure: await play(item, client: client, stream: true); return   // spiega lui cosa fare
-        case .success(let x): p = x
+        let store = LaunchPrefsStore.shared
+        let opts = options(for: item.path)
+        let d = decision(for: item.path)
+        guard d.confirm else { await play(item, client: client, stream: true); return }
+        let current = plan(for: item.path, choice: d.emulator.map { .emulator($0) } ?? .automatic)
+        if case .failure = current, opts.count < 2 {
+            await play(item, client: client, stream: true); return   // spiega lui cosa fare
         }
-        let a = NSAlert()
-        if let open = await running(p.package, client: client), open.game == GameLaunch.storagePath(item.path) {
+        // stesso gioco già aperto: si riprende (l'emulatore è quello della partita)
+        if case .success(let p) = current, let open = await running(p.package, client: client),
+           open.game == GameLaunch.storagePath(item.path) {
+            let a = NSAlert()
             a.messageText = L("Riprendere «\(item.displayName)»?")
             a.informativeText = L("È già aperto in \(p.player): torna davanti com'è, senza ripartire. Lo schermo compare sul Mac.")
             a.addButton(withTitle: L("Riprendi"))
-        } else {
-            a.messageText = L("Giocare a «\(item.displayName)»?")
-            a.informativeText = L("Si avvia sul Thor con \(p.player) e lo schermo compare sul Mac.")
-            a.addButton(withTitle: L("Gioca"))
+            a.addButton(withTitle: L("Annulla"))
+            if a.runModal() == .alertFirstButtonReturn { await play(item, client: client, stream: true) }
+            return
         }
+        let a = NSAlert()
+        a.messageText = L("Giocare a «\(item.displayName)»?")
+        var info = ""
+        if d.stale { info = L("L'emulatore scelto per questo gioco non è più sul Thor: scegline un altro.") + "\n\n" }
+        if opts.count >= 2 {
+            info += L("Si avvia sul Thor e lo schermo compare sul Mac.")
+        } else if case .success(let p) = current {
+            info += L("Si avvia sul Thor con \(p.player) e lo schermo compare sul Mac.")
+        }
+        a.informativeText = info
+        let picker = LaunchDialogAccessory(automatic: automaticTitle(for: item.path),
+                                           options: opts.count >= 2 ? opts : [],
+                                           selected: d.emulator,
+                                           skip: store.entry(for: item.path).skipConfirm)
+        a.accessoryView = picker.view
+        a.addButton(withTitle: L("Gioca"))
         a.addButton(withTitle: L("Annulla"))
-        if a.runModal() == .alertFirstButtonReturn { await play(item, client: client, stream: true) }
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        let chosen = picker.selectedEmulator
+        // la scelta vale solo per questo gioco; con un solo emulatore si toglie solo una scelta ormai inutile
+        if opts.count >= 2 || d.stale { store.setEmulator(chosen, for: item.path) }
+        store.setSkipConfirm(picker.skip, for: item.path)
+        await play(item, client: client, stream: true, choice: chosen.map { .emulator($0) } ?? .automatic)
     }
 
     private func remember(path: String, name: String, package: String? = nil) {
@@ -361,8 +427,9 @@ struct PlayButton: View {
         }
     }
 
+    /// Stessa conferma del doppio clic sul gioco (con «Avvia con:» se ci sono più emulatori).
     func play(stream: Bool) {
         guard let c = device.client else { return }
-        Task { await launcher.play(item, client: c, stream: stream) }
+        Task { await launcher.confirmAndPlay(item, client: c) }
     }
 }

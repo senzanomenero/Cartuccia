@@ -57,7 +57,7 @@ struct CartucciaPage: View {
         return PageHeader(image: AppIconChoice.current.image ?? NSApp.applicationIconImage, title: AppInfo.name,
                           titleSuffix: AppInfo.subtitle,
                           subtitle: version.isEmpty ? " " : L("versione \(version)"),
-                          accent: AppInfo.tagline, shown: shown) { EmptyView() }
+                          accent: AppInfo.tagline, shown: shown) { UpdateBadge() }
     }
 
     /// Schede a sinistra, lingua a destra sulla stessa riga (stessi margini della pagina).
@@ -93,13 +93,27 @@ struct CartucciaPage: View {
             switch tab {
             case .appearance: AppearanceCards()
             case .conversions: ConversionSettingsView()
-            case .backups: MacStorageCard(allOpen: true)
+            case .backups:
+                // storico dei salvataggi del Thor, poi tutto quello che Cartuccia tiene sul Mac
+                VStack(alignment: .leading, spacing: 14) {
+                    // una sola cartella per tutta la scheda (storico, backup, spostati, APK e, a scelta, cache)
+                    BackupFolderBar()
+                    SaveBackupCard()
+                    MacStorageCard(allOpen: true)
+                }
             case .sources:
                 // «Altro»: fonti e account, poi la barra dei menu.
                 VStack(alignment: .leading, spacing: 14) {
                     ArtSourcesSettingsView()
                     MenuBarSettingsCard()
-                    HintsResetRow()
+                    // avvisi | aggiornamenti automatici: coppia 50/50 di barre compatte, alte come il registro diagnostico
+                    HStack(alignment: .top, spacing: 14) {
+                        HintsResetRow()
+                        AutoUpdateCard()
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    // ultima barra in fondo
+                    DiagnosticLogRow()
                     // in fondo alla pagina
                     Text("Chiavi e password restano solo su questo Mac (file protetto nella cartella dati di Cartuccia).")
                         .font(.caption).foregroundStyle(.white.opacity(0.45))
@@ -251,7 +265,7 @@ struct AppearanceCards: View {
                 }
             }),
             AnyView(SettingsCard(title: L("Icone e avvio"), symbol: "app.badge", color: ThorHome.blue,
-                                 summary: L("Dock, Ayn Thor e animazione d'avvio"), index: 1) {
+                                 summary: L("Dock, AYN Thor e animazione d'avvio"), index: 1) {
                 VStack(alignment: .leading, spacing: 14) {
                     AppIconPicker()
                     Spacer(minLength: 0)
@@ -262,7 +276,7 @@ struct AppearanceCards: View {
                                              set: { splashSounds = $0; toolSounds = $0 })) {
                             Text("Suoni").lineLimit(1).fixedSize()
                         }
-                        .toggleStyle(.switch)
+                        .toggleStyle(.cartucciaSwitch)
                         .help("Avvio e pulizia (solo con gli effetti sonori di macOS attivi)")
                         Spacer(minLength: 8)
                         Picker("Tema", selection: $theme) {
@@ -329,7 +343,7 @@ struct ThorIconIntroView: View {
     var body: some View {
         VStack(spacing: 20) {
             VStack(spacing: 6) {
-                Text(L("Quale Ayn Thor hai?")).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                Text(L("Quale AYN Thor hai?")).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(.white)
                 Text(L("Scegli il colore: lo vedrai nella panoramica e nella barra laterale."))
                     .font(.system(.callout, design: .rounded)).foregroundStyle(.white.opacity(0.65))
             }
@@ -384,10 +398,10 @@ struct MenuBarSettingsCard: View {
                 }
                 HStack(spacing: 18) {
                     Toggle(isOn: $menuBar) { Text(L("Mostra")).lineLimit(1).fixedSize() }
-                        .toggleStyle(.switch)
+                        .toggleStyle(.cartucciaSwitch)
                         .help(L("La C di Cartuccia nella barra dei menu"))
                     Toggle(isOn: $keepOpen) { Text(L("Resta aperta")).lineLimit(1).fixedSize() }
-                        .toggleStyle(.switch)
+                        .toggleStyle(.cartucciaSwitch)
                         .disabled(!menuBar)
                         .help(L("Chiudendo la finestra Cartuccia resta nella barra dei menu (⌘Q esce da tutto)"))
                     Spacer(minLength: 0)

@@ -413,7 +413,7 @@ enum SelfTest {
             let rgames = rlist.filter { $0.fileExtension == "nds" }
             let rplan = try CleanRenamePlanner.plan(c, items: rgames, folderListing: rlist)
             check(rplan.count == 1 && rplan[0].newName == "Gioco Prova.nds", "piano: un solo gioco da pulire (\(rplan.map(\.newName)))")
-            check(rplan.first?.companions.count == 2, "collegati: .sav e backup di PokeLock, non i file con nome solo simile")
+            check(rplan.first?.companions.count == 2, "collegati: .sav e backup di PokeDaisy, non i file con nome solo simile")
             let rres = CleanRenamePlanner.apply(c, rplan)
             check(rres.done == 1 && rres.companions == 2 && rres.errors.isEmpty, "rinomina applicata (\(rres))")
             let okRom = try c.run("cat \(AndroidShell.quote(rdir + "/Gioco Prova.nds"))") == "rom"

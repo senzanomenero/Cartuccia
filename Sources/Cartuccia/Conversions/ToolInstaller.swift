@@ -2,22 +2,21 @@ import SwiftUI
 import AppKit
 import CartucciaCore
 
-/// Strumenti facoltativi: senza, il resto di Cartuccia funziona lo stesso.
+/// Strumenti facoltativi: senza, il resto di Cartuccia funziona lo stesso. scrcpy non c'è: è dentro l'app.
 enum OptionalTool: String, CaseIterable, Identifiable {
-    case scrcpy, chdman, nsz
+    case chdman, nsz
     var id: String { rawValue }
 
     /// Cosa sblocca, in una riga.
     var unlocks: String {
         switch self {
-        case .scrcpy: return L("«Gioca sul Mac»: lo schermo del Thor sul Mac")
         case .chdman: return L("Dischi in CHD: un file solo e più piccolo")
         case .nsz: return L("NSZ e XCZ della tua Switch in NSP e XCI (servono le tue chiavi)")
         }
     }
 
     @MainActor var path: String? {
-        self == .scrcpy ? ScreenMirror.scrcpyPath : ConversionCenter.shared.toolPath(rawValue)
+        ConversionCenter.shared.toolPath(rawValue)
     }
 }
 
@@ -109,7 +108,6 @@ final class ToolInstaller: ObservableObject {
 
     nonisolated static func steps(for t: OptionalTool) -> [ToolStep]? {
         switch t {
-        case .scrcpy: return brew.map { [ToolStep(executable: $0, arguments: ["install", "scrcpy"])] }
         case .chdman: return brew.map { [ToolStep(executable: $0, arguments: ["install", "rom-tools"])] }
         case .nsz:
             var out: [ToolStep] = []

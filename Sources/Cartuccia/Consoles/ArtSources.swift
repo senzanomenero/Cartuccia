@@ -104,8 +104,7 @@ final class ArtSources: ObservableObject {
 
     static var keysURL: URL { RulesStore.directory.appendingPathComponent("fonti-immagini.json") }
     nonisolated static var lbDirectory: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.senzanomenero.cartuccia/launchbox", isDirectory: true)
+        BackupFolders.cache.appendingPathComponent("launchbox", isDirectory: true)
     }
     nonisolated static var lbInfoURL: URL { lbDirectory.appendingPathComponent("info.json") }
 

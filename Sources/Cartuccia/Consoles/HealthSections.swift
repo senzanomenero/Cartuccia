@@ -45,17 +45,35 @@ struct HealthSection: Identifiable {
                         issues(["empty"]), extra: broken))
         // BIOS
         var biosLines: [String] = []
+        var biosGroups: [BIOSGroup] = []
         if let scan = h.biosScan {
             let have = Set(lib.nonEmpty.map { $0.system })
-            for c in BIOSCatalog.consoles where have.contains(c.id) {
-                let l = ConsoleBIOSRow(console: c, scan: scan).lines
-                biosLines.append("\(lib.folder(named: c.id)?.displayName ?? c.id) · \(l.first?.text ?? c.note)")
+            // raggruppate per emulatore (dove l'emulatore cerca i BIOS): RetroArch, NetherSX2, Eden…
+            for g in BIOSCatalog.groupedByEmulator(BIOSCatalog.consoles.filter { have.contains($0.id) }) {
+                var consoles: [BIOSGroup.Console] = []
+                for c in g.consoles {
+                    let name = lib.folder(named: c.id)?.displayName ?? c.id
+                    // TUTTI i file attesi (presenti e mancanti), uno per riga; le console senza file (PS2, Switch) con le
+                    // righe di sempre
+                    let rows: [BIOSGroup.Row]
+                    switch c.location {
+                    case .retroarchSystem, .folder:
+                        rows = BIOSCatalog.report(c, files: scan.files, all: scan.all).map { BIOSGroup.Row(item: $0) }
+                    default:
+                        rows = ConsoleBIOSRow(console: c, scan: scan).lines.map { BIOSGroup.Row(line: $0) }
+                    }
+                    consoles.append(.init(id: c.id, name: name, rows: rows))
+                    let ok = rows.filter(\.ok).count
+                    biosLines.append(rows.count > 1 ? L("\(g.emulator) · \(name) · \(ok) di \(rows.count) presenti")
+                                                    : "\(g.emulator) · \(name) · \(rows.first?.text ?? c.note)")
+                }
+                biosGroups.append(.init(emulator: g.emulator, consoles: consoles))
             }
         }
         let missing = h.biosMissing ?? []
         out.append(HealthSection(id: "h-bios", title: "BIOS", explanation: L("Cartuccia controlla i BIOS che hai già sul Thor: non li scarica né li fornisce."),
                                  lines: missing.isEmpty ? [] : missing.map { L("\($0) · BIOS mancante") }, level: missing.isEmpty ? .ok : .problem,
-                                 issues: issues(["bios"])).withInfo(biosLines))
+                                 issues: issues(["bios"])).withInfo(biosLines).withBIOS(biosGroups))
         out.append(make("h-emu", L("Emulatori"), L("Per ogni console con giochi c'è un'app che li apre."), issues(["noemu"])))
         out.append(make("h-folders", L("Cartelle e formati"), L("Ogni gioco è nella cartella giusta e in un formato che l'emulatore legge."), issues(["wrongfolder", "format"])))
         out.append(make("h-extras", L("Update e DLC"), L("Nessun update o DLC Switch mescolato ai giochi."), issues(["switch"])))
@@ -74,6 +92,9 @@ struct HealthSection: Identifiable {
         return HealthSection(id: id, title: title, explanation: explanation, lines: [], level: .ok, issues: issues, info: info)
     }
     var info: [String] = []
+    /// Solo «h-bios»: ogni file atteso per console, raggruppato per emulatore.
+    var bios: [BIOSGroup] = []
+    func withBIOS(_ g: [BIOSGroup]) -> HealthSection { var s = self; s.bios = g; return s }
     /// Prima del controllo non si dice «tutto a posto».
     var checked = true
     init(id: String, title: String, explanation: String, lines: [String], level: Level, issues: [HealthModel.Issue], info: [String] = []) {
@@ -170,7 +191,10 @@ struct HealthSectionCard: View {
 
 /// «Gestione Salute» (Approfondisci), come la Gestione Pulizia: sezioni a sinistra, resoconto completo a destra.
 struct HealthManager<Action: View>: View {
-    let sections: [HealthSection]
+    /// Sempre ricalcolate dai modelli: dopo «Copia BIOS dal Mac…» il controllo rifatto si vede subito.
+    @ObservedObject private var health = HealthModel.shared
+    @ObservedObject private var integrity = IntegrityModel.shared
+    var sections: [HealthSection] { _ = health.biosScan; return HealthSection.all() }
     @State var current: String
     let back: () -> Void
     @ViewBuilder let action: (HealthModel.Issue) -> Action
@@ -226,16 +250,18 @@ struct HealthManager<Action: View>: View {
                                 Text(s.title).font(.title2.weight(.bold))
                                 Spacer()
                                 ForEach(s.issues) { i in action(i) }
+                                if s.id == "h-bios" { BIOSCopyButton() }
                             }
                             Text(s.explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             Text(s.statusText).font(.callout.weight(.semibold))
                                 .foregroundStyle(s.level == .ok && !s.checked ? Color.secondary : s.level == .ok ? ThorHome.green : s.level == .hint ? Color.orange : ThorHome.red)
-                            ForEach(Array((s.lines.isEmpty ? s.info : s.lines).enumerated()), id: \.offset) { _, l in
+                            ForEach(Array((s.lines.isEmpty && s.bios.isEmpty ? s.info : s.lines).enumerated()), id: \.offset) { _, l in
                                 VStack(alignment: .leading, spacing: 0) {
                                     Text(l).font(.body).textSelection(.enabled).padding(.vertical, 8)
                                     Divider().opacity(0.5)
                                 }
                             }
+                            if !s.bios.isEmpty { BIOSReportList(groups: s.bios) }
                         }
                         .padding(22)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,5 +274,79 @@ struct HealthManager<Action: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
         .environment(\.colorScheme, look.dark ? .dark : .light)
+    }
+}
+
+/// BIOS della Salute: per emulatore → console → ogni file atteso con il suo stato.
+struct BIOSGroup: Identifiable {
+    struct Row: Identifiable {
+        enum Mark { case ok, warn, bad, none }
+        let id = UUID()
+        let mark: Mark
+        let text: String
+        var ok: Bool { mark == .ok }
+
+        init(item r: BIOSCatalog.ItemReport) {
+            switch r.state {
+            case .present(let v): mark = .ok; text = "\(r.name) — \(v)"
+            case .presentUnknown: mark = .ok; text = L("\(r.name) — presente, versione non riconosciuta")
+            case .foundAs(let n): mark = .warn; text = L("\(r.name) — trovato come «\(n)»: rinominalo così")
+            case .wrongSize(let s): mark = .bad; text = L("\(r.name) — dimensione sbagliata (\(fmtSize(s)))")
+            case .missing(let optional): mark = optional ? .none : .bad
+                text = optional ? L("\(r.name) — manca (facoltativo)") : L("\(r.name) — manca")
+            }
+        }
+        init(line l: ConsoleBIOSRow.Line) {
+            switch l.mark { case .ok: mark = .ok; case .warn: mark = .warn; case .bad: mark = .bad; case .none: mark = .none }
+            text = l.text
+        }
+    }
+    struct Console: Identifiable { let id: String; let name: String; let rows: [Row] }
+    let emulator: String
+    let consoles: [Console]
+    var id: String { emulator }
+}
+
+struct BIOSReportList: View {
+    let groups: [BIOSGroup]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(groups) { g in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(g.emulator).font(.headline)
+                    ForEach(g.consoles) { c in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                ConsoleIcon(folderName: c.id, size: 20)
+                                Text(c.name).font(.callout.weight(.semibold))
+                                Spacer()
+                                let ok = c.rows.filter(\.ok).count
+                                Text(L("\(ok) di \(c.rows.count)")).font(.caption.monospacedDigit())
+                                    .foregroundStyle(ok == c.rows.count ? ThorHome.green : .secondary)
+                            }
+                            ForEach(c.rows) { r in
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    mark(r.mark).font(.caption)
+                                    Text(r.text).font(.callout).textSelection(.enabled)
+                                        .foregroundStyle(r.mark == .none ? .secondary : .primary)
+                                }
+                                .padding(.leading, 28)
+                            }
+                        }
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
+                    }
+                }
+            }
+        }
+        .padding(.top, 6)
+    }
+    @ViewBuilder func mark(_ m: BIOSGroup.Row.Mark) -> some View {
+        switch m {
+        case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(ThorHome.green)
+        case .warn: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        case .bad: Image(systemName: "xmark.circle.fill").foregroundStyle(ThorHome.red)
+        case .none: Image(systemName: "circle.dashed").foregroundStyle(.secondary)
+        }
     }
 }

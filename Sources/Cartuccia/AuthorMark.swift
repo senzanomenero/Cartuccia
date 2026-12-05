@@ -43,17 +43,25 @@ struct Mascot: View {
 }
 
 /// Scritta «senzanome» sottile + «nero» pieno + punto lavanda (come la copertina Ko-fi).
+/// Con `credit` la precede il credito dell'app: «Sviluppata da» in italiano, «developed by» in inglese.
 struct AuthorWordmark: View {
+    static var credit: String { L("Sviluppata da") }
+
     var size: CGFloat = 12
     var color: Color = .primary
     var dot: Color = Color(hex: 0x8A80D8)
+    var credit = false
 
     var body: some View {
-        (Text(verbatim: "senzanome").font(.system(size: size, weight: .light, design: .rounded))
-         + Text(verbatim: "nero").font(.system(size: size, weight: .heavy, design: .rounded))
-         + Text(verbatim: ".").font(.system(size: size, weight: .heavy, design: .rounded)).foregroundColor(dot))
+        let name = Text(verbatim: "senzanome").font(.system(size: size, weight: .light, design: .rounded))
+            + Text(verbatim: "nero").font(.system(size: size, weight: .heavy, design: .rounded))
+            + Text(verbatim: ".").font(.system(size: size, weight: .heavy, design: .rounded)).foregroundColor(dot)
+        let full = credit
+            ? Text(verbatim: Self.credit + " ").font(.system(size: size, weight: .regular, design: .rounded)) + name
+            : name
+        return full
             .kerning(-size / 56)
             .foregroundStyle(color)
-            .accessibilityLabel(Text(verbatim: "senzanomenero"))
+            .accessibilityLabel(Text(verbatim: credit ? Self.credit + " senzanomenero" : "senzanomenero"))
     }
 }

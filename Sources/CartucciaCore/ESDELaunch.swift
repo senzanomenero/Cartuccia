@@ -37,7 +37,30 @@ public enum ESDELaunch {
             c.infos = s.infos
             let r = RulesParser(); let p2 = XMLParser(data: rules); p2.delegate = r; p2.parse()
             c.emulators = r.out
+            c.addCartucciaExtras()
             return c
+        }
+
+        /// Emulatori che ES-DE non conosce, con un avvio PROVATO dal vivo da Cartuccia (in coda ai comandi del sistema).
+        /// PokeDaisy 1.4.0: `LibraryActivity` accetta VIEW con un `file://` di .gba/.gb/.gbc/.nds e tipo MIME
+        /// (senza tipo Android non trova l'attività). La vecchia `LaunchActivity` del registro di Cocoon non c'è più.
+        public static let cartucciaExtras: [(emulator: String, component: String, label: String, systems: [String], template: String)] = [
+            ("POKEDAISY", "com.pokedaisy.app/.LibraryActivity", "PokeDaisy (Standalone)", ["nds", "gba", "gb", "gbc"],
+             "%EMULATOR_POKEDAISY% %ACTION%=android.intent.action.VIEW %DATA%=%ROMSAF% %MIMETYPE%=application/octet-stream"),
+        ]
+
+        /// Pacchetti avviati con un comando di Cartuccia: il modo del registro di Cocoon non vale per loro.
+        public static var cartucciaPackages: Set<String> {
+            Set(cartucciaExtras.map { String($0.component.prefix { $0 != "/" }) })
+        }
+
+        mutating func addCartucciaExtras() {
+            for x in Self.cartucciaExtras where emulators[x.emulator] == nil {
+                emulators[x.emulator] = [x.component]
+                for sys in x.systems {
+                    systems[sys, default: []].append(Command(label: x.label, emulator: x.emulator, template: x.template))
+                }
+            }
         }
 
         /// Pacchetti di un emulatore con la loro attività.

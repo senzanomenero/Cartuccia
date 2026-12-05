@@ -8,8 +8,10 @@ conversions, saves, cleanup, app updates and screen mirroring. English by defaul
 Free. If you like it you can support it on [Ko-fi](https://ko-fi.com/senzanomenero) — donations are voluntary and
 unlock nothing.
 
-> **Status: 0.1 beta.** Source-available, all rights reserved — see [LICENSE](LICENSE).
+> **Status: 0.2.** Source-available, all rights reserved — see [LICENSE](LICENSE). What changed: [CHANGELOG](CHANGELOG.md).
 > Questions and bug reports: [issues](https://github.com/senzanomenero/Cartuccia/issues).
+
+https://github.com/user-attachments/assets/601f5e63-62b7-44c9-9ba6-c1407155fcb2
 
 ## Screenshots
 
@@ -27,12 +29,28 @@ unlock nothing.
 
 - **File browser** for the Thor with icons, list and columns, drag and drop to and from the Finder, search, Quick Look,
   transfer queue with size (and optional SHA‑1) verification.
-- **Sorting**: drop ROMs or archives, Cartuccia recognises the console and copies them to the right folder.
+- **Sorting**: drop ROMs or archives, Cartuccia recognises the console and copies them to the right folder. APK files
+  dropped here are installed on the Thor through the same transfer queue.
 - **ROM folder** with console and game artwork, favourites and groups (kept only on the Mac).
-- **Health**: BIOS check, ROM integrity, duplicates, misplaced files, missing emulators — read-only checks.
+- **Health**: BIOS check grouped by emulator (missing files can be copied from the Mac with *Copy BIOS from the Mac…*),
+  ROM integrity, duplicates, misplaced files, missing emulators — read-only checks.
 - **Cleanup**, **Saves**, **Apps and updates**: scan first, then you choose every single item.
+- **Saves and backups**: play time and progress per game, a history of backups of saves **and save states** you can pin
+  and restore, and one backup folder for everything — on the Mac or on an external drive.
+- **Emulator catalog and updates**: the emulators installed on the Thor with their latest version (Stable or Beta
+  channel), a catalog of the others with official download or Play Store, and a saved copy of every APK before an update.
+  Cartuccia also checks for its own updates and shows what's new before installing one.
+- **Per-game emulator**: when more than one installed emulator can run a game, *Launch with* lets you pick one for that
+  game only, or keep the automatic choice. The choice follows the game when it is renamed or moved.
+- **ROM patches**: apply IPS, UPS and BPS patches (translations, hacks). Each patch is checked against the ROM the moment
+  you add it, several patches can be queued on the same ROM, and the result is a new file you send to *Sorting*. The
+  original ROM is never modified.
 - **Conversions**: CHD, RVZ, archives, and NSZ/XCZ with your own keys, dumped from your own console.
-- **Play on Mac**: the Thor's screens on the Mac through scrcpy (optional).
+- **Play on Mac**: both of the Thor's screens on the Mac, in a large, small or free layout, with keyboard controls per
+  game. scrcpy is included in the app, so it works on first launch with nothing to install. With the lid closed both
+  panels of the Thor can be turned off while the game keeps going on the Mac (off by default); if the Thor gets too hot
+  the session ends and the Thor goes to sleep. A small guard on the Thor restores the lid and display settings by itself
+  if the cable is pulled out or Cartuccia quits unexpectedly.
 
 It works with any emulator; artwork features are built for the Cocoon and ES‑DE frontends.
 
@@ -85,6 +103,7 @@ For full transparency, these small things do happen as part of something you ask
 | *Play* / *Open on Thor* | Wakes the screen and starts the app you chose |
 | *Play on Mac* with a static second screen | Android's `pointer_location` setting is switched on for 0.15 s to force a redraw and restored to its previous value |
 | *Play on Mac* | scrcpy copies its own server to the Thor (`/data/local/tmp`) and removes it when it closes |
+| *Play on Mac* with *Lid closed: keep playing on Mac* (off by default) | `lid_behavior`, `stay_on_while_plugged_in` and `display.power.state` are changed for the session and put back as they were when it ends. A guard shell waits on the Thor and restores them by itself if the connection drops; on a normal exit it closes without touching anything |
 | *Apply now* for Cocoon artwork (button, with explanation) | Closes and reopens Android Settings on Cocoon's page, scrolls it, taps only *Storage & cache* and *Clear cache* after checking the exact texts on screen (if *Clear cache* isn't visible it stops), presses Home (or Back if an unexpected dialog appears), closes Settings and restarts Cocoon |
 | Clearing app caches in Cleanup | Cocoon is restarted so it can rebuild its icons |
 
@@ -123,7 +142,7 @@ No telemetry, no analytics, no account needed. Connections are made only to:
 | Homebrew's hosts, `pypi.org`, `files.pythonhosted.org` | Optional tools | Only when you confirm *Install…* (contacted by `brew` / `pip`) |
 
 Artwork sources receive the name of the game being searched. Links (Ko‑fi, Homebrew, project pages) open in your browser only when you click them. Building from source also downloads
-`adb` from `dl.google.com` and `7zz` from `github.com`.
+`adb` from `dl.google.com` and `7zz` and `scrcpy` from `github.com`.
 
 Keys you enter stay on the Mac in `~/Library/Application Support/Cartuccia`, readable only by you (mode 0600).
 
@@ -134,8 +153,13 @@ Keys you enter stay on the Mac in `~/Library/Application Support/Cartuccia`, rea
 - Commands sent to Android go through `adb shell`, which only accepts text: every value that is not a constant is quoted by one shared helper
   (`AndroidShell.quote`), lists use numeric indexes instead of names, package names read from APK files are validated, and
   `Tests/CartucciaTests/ShellSafetyTests.swift` runs the commands in real shells with hostile file names.
-- *Play on Mac* runs a private copy of scrcpy (in `~/Library/Caches/com.senzanomenero.cartuccia`) so that its window is called “Ayn Thor”. A small
-  library of ours, `Resources/thormenu/ThorMenu.m`, is loaded into that copy to add a *Screen* menu. The installed scrcpy is not touched.
+- *Play on Mac* runs a private copy of the bundled scrcpy (in `~/Library/Caches/com.senzanomenero.cartuccia`) so that its window is called
+  “AYN Thor”. A small library of ours, `Resources/thormenu/ThorMenu.m`, is loaded into that copy to add a *Screen* menu. The scrcpy inside the
+  app is not modified.
+
+## How it's made
+
+Product direction, UI/UX design, workflows and hands-on testing on the AYN Thor are by `senzanomenero`. The code and automated test suite (420+ tests in `Scripts/test.sh`) were written with **Claude Code**, guided and verified step by step on real hardware.
 
 ## Install
 
@@ -150,7 +174,7 @@ Keys you enter stay on the Mac in `~/Library/Application Support/Cartuccia`, rea
 3. On the Thor: *Settings → About device* → tap **Build number** 7 times, then *System → Developer options* → **USB debugging**.
    Connect the cable and tap **Allow**.
 
-**Requirements**: macOS 14 or later, Apple Silicon or Intel. `adb` and `7zz` are included: nothing else is needed to start.
+**Requirements**: macOS 14 or later, Apple Silicon or Intel. `adb`, `7zz` and `scrcpy` are included: nothing else is needed to start, *Play on Mac* included.
 
 ### Optional tools
 
@@ -160,12 +184,11 @@ only after you confirm and shows its live log. It never uses `sudo` and never do
 
 | Tool | Unlocks | Command |
 |---|---|---|
-| scrcpy | Play on Mac | `brew install scrcpy` |
 | chdman | Disc images to CHD | `brew install rom-tools` |
 | nsz | NSZ/XCZ to NSP/XCI, with your own keys, dumped from your own console | `pip install nsz==5.0.0` inside a private virtual environment in Cartuccia's data folder |
 
 > [!TIP]
-> **Optional tools** (`scrcpy`, `chdman`): installing them with Homebrew is fast on macOS 15+ (prebuilt bottles). On macOS 14 Homebrew may build them from source, which can take a long time.
+> **Optional tools** (`chdman`): installing it with Homebrew is fast on macOS 15+ (prebuilt bottles). On macOS 14 Homebrew may build it from source, which can take a long time.
 
 ## Build
 
@@ -180,8 +203,9 @@ bash Scripts/make_dmg.sh    # universal app in dist/*.dmg
 Scripts/test.sh             # tests
 ```
 
-`build.sh` runs `Scripts/fetch_tools.sh`, which downloads the official `adb` and `7zz`, checks their pinned SHA‑256 (and Google's
-code signature on adb) and puts them in the bundle. No binary is stored in the repository. `Scripts/build_thor_tools.sh` (optional,
+`build.sh` runs `Scripts/fetch_tools.sh`, which downloads the official `adb`, `7zz` and `scrcpy`, checks their pinned SHA‑256
+(and Google's code signature on adb) and puts them in the bundle; the two official scrcpy builds are joined into one universal
+executable. No binary is stored in the repository. `Scripts/build_thor_tools.sh` (optional,
 needs Rust and Zig) builds the NSZ converter that runs on the Thor; without it the app works, minus that conversion.
 
 ### Layout
@@ -199,7 +223,8 @@ Comments in the code are in Italian.
 ## Credits and licenses
 
 Included in the app: **adb** (Google, Apache‑2.0), **7‑Zip** (Igor Pavlov, LGPL 2.1+ with unRAR restriction, parts BSD),
-**nsz‑rs** (MIT) and **ES‑DE** launch definitions (MIT). Optional: **scrcpy** (Apache‑2.0), **chdman / MAME** (BSD‑3‑Clause / GPL‑2.0+),
+**scrcpy** (Genymobile, Apache‑2.0, with SDL (zlib), FFmpeg (LGPL 2.1+), dav1d (BSD‑2‑Clause), libusb (LGPL 2.1+) and zlib
+inside), **nsz‑rs** (MIT) and **ES‑DE** launch definitions (MIT). Optional: **chdman / MAME** (BSD‑3‑Clause / GPL‑2.0+),
 **nsz** (MIT). Console logos: **Canvas** by Siddy212 (CC0). Sources, versions and license texts: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Cartuccia is an independent project, not affiliated with AYN, Nintendo, Sony, Sega, Google or the authors of the

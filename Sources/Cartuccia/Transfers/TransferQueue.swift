@@ -1,5 +1,6 @@
 import Foundation
 import ADBKit
+import CartucciaCore
 
 /// Cosa fare se la destinazione esiste già.
 enum ConflictPolicy: Sendable {
@@ -89,7 +90,8 @@ struct TransferStep: Sendable {
 
 @MainActor
 final class TransferJob: ObservableObject, Identifiable {
-    enum Kind { case upload, download, deviceCopy, deviceMove, localCopy, thorConvert }
+    /// `apkInstall`: installazione di un'app Android, eseguita da `ApkManager` e solo MOSTRATA nella coda (`track`).
+    enum Kind { case upload, download, deviceCopy, deviceMove, localCopy, thorConvert, apkInstall }
     enum State: Equatable {
         case queued, preparing, running, paused, done, cancelled
         case failed(String)
@@ -185,6 +187,23 @@ final class TransferQueue: ObservableObject {
         startNextIfIdle()
     }
 
+    /// Lavoro eseguito da altri (installazione degli APK): compare nell'elenco dei trasferimenti con stato,
+    /// avanzamento ed esito, ma la coda non lo esegue né lo riprova.
+    func track(_ job: TransferJob) {
+        job.state = .preparing
+        job.startedAt = Date()
+        jobs.append(job)
+        objectWillChange.send()
+    }
+
+    /// Fine di un lavoro seguito con `track`.
+    func finishTracked(_ job: TransferJob, _ state: TransferJob.State) {
+        job.state = state
+        job.finishedAt = Date()
+        if state == .done { job.bytesDone = job.bytesTotal }
+        objectWillChange.send()
+    }
+
     func pause(_ job: TransferJob) {
         guard job.state == .running else { return }
         job.box.setPaused(true)
@@ -212,7 +231,7 @@ final class TransferQueue: ObservableObject {
 
     /// Riprende un lavoro fallito o annullato dal primo file non completato.
     func retry(_ job: TransferJob) {
-        guard job.isFailed || job.state == .cancelled else { return }
+        guard job.isFailed || job.state == .cancelled, job.kind != .apkInstall else { return }
         job.state = .queued
         job.finishedAt = nil
         objectWillChange.send()
@@ -313,6 +332,7 @@ final class TransferQueue: ObservableObject {
                 job.state = .cancelled
             } else {
                 job.state = .failed((error as? LocalizedError)?.errorDescription ?? "\(error)")
+                DiagnosticLog.shared.error("transfer", "\(error)")
             }
             // I byte del file interrotto non contano: si riparte dal file intero.
             job.bytesDone = job.steps.map { st in job.completed.reduce(Int64(0)) { $0 + st[$1].size } } ?? 0
@@ -409,6 +429,8 @@ enum TransferPlanner {
         }
 
         switch kind {
+        case .apkInstall:
+            return Plan(steps: [], skipped: 0)      // eseguita da ApkManager, mai pianificata qui
         case .thorConvert:
             guard case .device(let serial) = destination.source else { return Plan(steps: [], skipped: 0) }
             return Plan(steps: sources.filter { !$0.isDirectory }.map {

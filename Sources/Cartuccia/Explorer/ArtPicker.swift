@@ -10,8 +10,31 @@ struct ArtPickerSheet: View {
     @ObservedObject var store = GameArtStore.shared
     @ObservedObject var sources = ArtSources.shared
     @ObservedObject var sync = CocoonSync.shared
-    let item: FileItem
+    /// Cartella console (id del sistema), nome della ROM senza estensione, nome del file e titolo mostrato.
+    let system: String
+    let romBase: String
+    let fileName: String
+    let title: String
+    /// ROM non ancora sul Thor (es. appena patchata): la scelta resta in Cartuccia e arriva sul Thor con la ROM.
+    var deferCocoon = false
     let close: () -> Void
+
+    init(item: FileItem, close: @escaping () -> Void) {
+        self.system = RemotePath.name(RemotePath.parent(item.path))
+        self.romBase = (item.name as NSString).deletingPathExtension
+        self.fileName = item.name
+        self.title = item.displayName
+        self.close = close
+    }
+
+    init(system: String, fileName: String, title: String, deferCocoon: Bool, close: @escaping () -> Void) {
+        self.system = system
+        self.romBase = (fileName as NSString).deletingPathExtension
+        self.fileName = fileName
+        self.title = title
+        self.deferCocoon = deferCocoon
+        self.close = close
+    }
 
     @State private var candidates: [GameArtStore.Candidate] = []
     @State private var previews: [ArtSource: NSImage] = [:]
@@ -35,9 +58,6 @@ struct ArtPickerSheet: View {
     }
 
     func preview(_ s: ArtSource) -> NSImage? { role == .icon ? previews[s] : flats[s] }
-
-    var system: String { RemotePath.name(RemotePath.parent(item.path)) }
-    var romBase: String { (item.name as NSString).deletingPathExtension }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -68,7 +88,7 @@ struct ArtPickerSheet: View {
                     return true
                 } isTargeted: { dropTargeted = $0 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(item.displayName).font(.title3.bold()).lineLimit(2)
+                    Text(title).font(.title3.bold()).lineLimit(2)
                     Text(selected?.label ?? L("Nessuna immagine selezionata")).foregroundStyle(.secondary)
                     if case .online(_, let name)? = selected {
                         Text(name).font(.caption).foregroundStyle(.tertiary).lineLimit(2)
@@ -105,7 +125,7 @@ struct ArtPickerSheet: View {
                 else { Text(webSummary) }
                 Spacer()
                 if !sources.launchBoxReady { LaunchBoxStatusRow().fixedSize() }
-                SettingsLink { Text("Fonti…") }
+                Button("Fonti…") { close(); AppSettings.open() }
             }
             .font(.caption).foregroundStyle(.secondary)
             if !loading && !searchingWeb && candidates.isEmpty {
@@ -115,11 +135,17 @@ struct ArtPickerSheet: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            if deferCocoon {
+                Text("Le immagini scelte arrivano sul Thor insieme alla ROM, e le grafiche automatiche non le sostituiscono.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
             Toggle(sync.cocoonPath(role: role, system: system, romBase: romBase) != nil
                    ? "Applica anche in Cocoon (sostituisce l'immagine attuale; «Applica ora» svuoterà la cache)"
                    : "Applica anche in Cocoon tramite la cartella ES-DE (sostituisce l'immagine attuale; basta riavviare Cocoon)",
                    isOn: $sync.applyByDefault)
+            .toggleStyle(.cartucciaCheckbox)
                 .font(.caption)
+            }
             if let message { Text(message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Button("Predefinita") {
@@ -132,7 +158,7 @@ struct ArtPickerSheet: View {
                 Button("Annulla", role: .cancel) { close() }.keyboardShortcut(.cancelAction)
                 Button(working ? L("Applico…") : L("Usa queste immagini")) { Task { await apply() } }
                     .buttonStyle(.borderedProminent)
-                    .disabled((touched.isEmpty && !(sync.applyByDefault && hasChoices)
+                    .disabled((touched.isEmpty && !(sync.applyByDefault && hasChoices && !deferCocoon)
                                && query.trimmingCharacters(in: .whitespaces) == store.searchName(system: system, romBase: romBase)) || working)
                     .keyboardShortcut(.defaultAction)
             }
@@ -158,7 +184,7 @@ struct ArtPickerSheet: View {
 
     func loadWeb() async {
         searchingWeb = true
-        let web = await store.webCandidates(system: system, romBase: romBase, fileName: item.name)
+        let web = await store.webCandidates(system: system, romBase: romBase, fileName: fileName)
         for c in web where !candidates.contains(where: { $0.source == c.source }) { candidates.append(c) }
         searchingWeb = false
         for c in web { await loadPreview(c.source) }
@@ -187,7 +213,7 @@ struct ArtPickerSheet: View {
         for c in online where !candidates.contains(where: { $0.source == c.source }) { candidates.append(c) }
         for c in online { await loadPreview(c.source) }
         searchingWeb = true
-        let web = await store.webCandidates(system: system, romBase: romBase, fileName: item.name, query: q)
+        let web = await store.webCandidates(system: system, romBase: romBase, fileName: fileName, query: q)
         for c in web where !candidates.contains(where: { $0.source == c.source }) { candidates.append(c) }
         searchingWeb = false
         for p in ["Libretro", "LaunchBox", "SteamGridDB"] { expanded.insert(p) }
@@ -348,7 +374,7 @@ struct ArtPickerSheet: View {
         store.setSearchName(query, system: system, romBase: romBase)
         for r in touched { store.setChoice(selections[r], system: system, romBase: romBase, role: r) }
         var errors: [String] = []
-        if sync.applyByDefault, let serial = store.serial {
+        if sync.applyByDefault, !deferCocoon, let serial = store.serial {
             let client = ADBClient(serial: serial)
             // Tutte le immagini scelte in Cartuccia (anche quelle scelte in passato), non solo quelle toccate ora;
             // si salta solo se la scelta È già il file di Cocoon.
@@ -376,7 +402,9 @@ struct GameArtMenu: View {
     var body: some View {
         Menu("Immagini dei giochi") {
             Toggle("Preferisci le immagini online a quelle di Cocoon", isOn: $store.preferOnline)
+                .toggleStyle(.cartucciaCheckbox)
             Toggle("Cornici a cartuccia/disco", isOn: $store.useFrames)
+                .toggleStyle(.cartucciaCheckbox)
             if !store.overlayPacks.isEmpty {
                 Picker("Cornici", selection: Binding(get: { store.overlayPackID ?? "" },
                                                      set: { store.overlayPackID = $0 })) {

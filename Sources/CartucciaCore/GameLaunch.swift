@@ -222,37 +222,54 @@ public enum GameLaunch {
     }
 
     /// Prepara il comando `am start`. `quote` = quoting della shell del Thor.
-    /// Ordine: 1) l'emulatore con cui Cocoon ha aperto questo gioco (o l'ultimo della stessa cartella), con il modo di
-    /// Cocoon; 2) i comandi di ES-DE per quel sistema (prima quello dell'emulatore di Cocoon, poi nell'ordine di ES-DE,
-    /// solo emulatori installati). `allFiles` = pacchetti con accesso a tutti i file (si può passare `file://`).
+    /// Ordine («Automatico»): 1) l'emulatore con cui Cocoon ha aperto questo gioco (o l'ultimo della stessa cartella),
+    /// con il modo di Cocoon; 2) i comandi di ES-DE per quel sistema, solo emulatori installati: prima quelli per i due
+    /// schermi (DS/3DS), poi gli altri dedicati, in coda i multi-sistema (RetroArch). `allFiles` = pacchetti con accesso
+    /// a tutti i file (si può passare `file://`). `preferred` = emulatore scelto per QUESTO gioco: se è installato e
+    /// adatto si usa solo quello (con il modo di Cocoon se è lo stesso emulatore), altrimenti vale «Automatico».
     public static func plan(path: String, log: [Record], grants: [String: [String]], quote: (String) -> String,
                             catalog: ESDELaunch.Catalog? = nil, installed: Set<String> = [], allFiles: Set<String> = [],
-                            systemID: String? = nil,
+                            systemID: String? = nil, preferred: String? = nil,
                             inject: (String) -> String? = { _ in nil }) -> Result<Plan, Problem> {
         let p = storagePath(path)
         let folder = "ROMs/" + system(of: path)
         let cocoon = record(for: path, in: log)
-        var firstFailure: Problem?
-        if let r = cocoon {
-            switch cocoonPlan(r, path: p, grants: grants, allFiles: allFiles, quote: quote, folder: folder) {
-            case .success(let plan): return .success(plan)
-            case .failure(let f): firstFailure = f
-            }
-        }
+        // cartelle non standard: l'id della console lo dà la libreria (es. «Game Boy Advance» → gba)
+        let sys = systemID ?? system(of: path)
+        let cmds = catalog?.systems[sys] ?? []
+        var candidates: [(ESDELaunch.Command, String, String)] = []   // comando, pacchetto, componente
         if let catalog {
-            // cartelle non standard: l'id della console lo dà la libreria (es. «Game Boy Advance» → gba)
-            let sys = systemID ?? system(of: path)
-            let cmds = catalog.systems[sys] ?? []
-            var candidates: [(ESDELaunch.Command, String, String)] = []   // comando, pacchetto, componente
             for c in cmds {
                 for comp in catalog.components(c.emulator) where installed.contains(comp.package) {
                     candidates.append((c, comp.package, comp.component))
                 }
             }
-            // prima gli emulatori dedicati installati (dal Mac non si vede se il core di RetroArch c'è), poi RetroArch
-            candidates = candidates.filter { $0.0.emulator != "RETROARCH" } + candidates.filter { $0.0.emulator == "RETROARCH" }
-            // l'emulatore che usa Cocoon prima di tutti; con Cocoon, SOLO quello (niente cambi di emulatore a sorpresa)
-            if let r = cocoon {
+            // dal Mac non si vede se il core di RetroArch c'è: i dedicati prima, i multi-sistema in coda
+            candidates = candidates.enumerated().sorted { a, b in
+                let ra = rank(a.element.1, emulator: a.element.0.emulator, system: sys)
+                let rb = rank(b.element.1, emulator: b.element.0.emulator, system: sys)
+                return ra != rb ? ra < rb : a.offset < b.offset
+            }.map(\.element)
+        }
+        // scelta per questo gioco: vale solo se l'emulatore c'è ed è adatto
+        // (anche un emulatore che Cocoon ha usato per un altro gioco della cartella: si imita quell'avvio)
+        let prefRecord = preferred.flatMap { pk in record(for: path, in: log.filter { $0.package == pk }) }
+        let pref = preferred.flatMap { pk in
+            (prefRecord != nil && installed.contains(pk)) || candidates.contains { $0.1 == pk } ? pk : nil
+        }
+        var firstFailure: Problem?
+        // emulatori con un comando di Cartuccia provato: si usa quello (il modo registrato da Cocoon può essere vecchio)
+        if let r = pref == nil ? cocoon : prefRecord, !(catalog != nil && ESDELaunch.Catalog.cartucciaPackages.contains(r.package)) {
+            switch cocoonPlan(r, path: p, grants: grants, allFiles: allFiles, quote: quote, folder: folder) {
+            case .success(let plan): return .success(plan)
+            case .failure(let f): firstFailure = f
+            }
+        }
+        if catalog != nil {
+            if let pref {
+                candidates = candidates.filter { $0.1 == pref }
+            } else if let r = cocoon {
+                // l'emulatore che usa Cocoon prima di tutti; con Cocoon, SOLO quello (niente cambi a sorpresa)
                 let same = candidates.filter { $0.1 == r.package }
                 if !same.isEmpty || firstFailure != nil { candidates = same }
             }
@@ -274,6 +291,53 @@ public enum GameLaunch {
             }
         }
         return .failure(firstFailure ?? .neverLaunched)
+    }
+
+    /// Posto nella scelta automatica: 0 = due schermi su DS/3DS, 1 = dedicato, 2 = multi-sistema (RetroArch, Lemuroid).
+    static func rank(_ package: String, emulator: String, system: String) -> Int {
+        let entry = EmulatorUpdates.entry(package)
+        if emulator == "RETROARCH" || entry?.system == .multi { return 2 }
+        if ["nds", "n3ds"].contains(system), entry?.dualScreen == true { return 0 }
+        return 1
+    }
+
+    /// Un emulatore che si può scegliere per un gioco.
+    public struct Option: Equatable, Sendable, Identifiable {
+        public var package: String
+        public var name: String
+        public var id: String { package }
+        public init(package: String, name: String) { self.package = package; self.name = name }
+    }
+
+    /// Emulatori adatti al gioco e installati sul Thor, nell'ordine della scelta automatica (uno per pacchetto;
+    /// RetroArch una volta sola: il core è quello di ES-DE o di Cocoon). Include l'emulatore di Cocoon per quella
+    /// cartella anche se ES-DE non lo conosce (es. PokeDaisy per i GBA).
+    public static func options(path: String, log: [Record], catalog: ESDELaunch.Catalog, installed: Set<String>,
+                               systemID: String? = nil) -> [Option] {
+        let sys = systemID ?? system(of: path)
+        var list: [(option: Option, rank: Int, specific: Int)] = []
+        for c in catalog.systems[sys] ?? [] {
+            let comps = catalog.components(c.emulator)
+            for comp in comps where installed.contains(comp.package) {
+                let name = c.emulator == "RETROARCH" ? "RetroArch" : displayName(c.label)
+                if let i = list.firstIndex(where: { $0.option.package == comp.package }) {
+                    // stesso pacchetto sotto più nomi (melonDualDS = MELONDS e WATERMELONDS): vince il nome più preciso
+                    if comps.count < list[i].specific { list[i].option.name = name; list[i].specific = comps.count }
+                } else {
+                    list.append((Option(package: comp.package, name: name),
+                                 rank(comp.package, emulator: c.emulator, system: sys), comps.count))
+                }
+            }
+        }
+        // emulatori con cui Cocoon ha aperto giochi di questa cartella (anche se ES-DE non li conosce)
+        let dir = (storagePath(path) as NSString).deletingLastPathComponent
+        for r in log.reversed() where (r.file as NSString).deletingLastPathComponent == dir
+            && installed.contains(r.package) && !list.contains(where: { $0.option.package == r.package }) {
+            list.append((Option(package: r.package, name: r.player), rank(r.package, emulator: "", system: sys), 1))
+        }
+        return list.enumerated().sorted { a, b in
+            a.element.rank != b.element.rank ? a.element.rank < b.element.rank : a.offset < b.offset
+        }.map(\.element.option)
     }
 
     /// «PPSSPP (Standalone)» → «PPSSPP»; i core di RetroArch → «RetroArch · mGBA».
@@ -317,7 +381,7 @@ public enum GameLaunch {
             return .success(Plan(player: r.player, package: pkg,
                                  arguments: "-a \(quote(r.action)) \(base) --es uri \(quote(uri))", untested: !viaTree))
         }
-        // Eden, Azahar/Lime3DS, PokeDaisy/PokeLock: indirizzo come dati (azione VIEW: Eden la accetta, provato)
+        // Eden, Azahar/Lime3DS, PokeDaisy e simili: indirizzo come dati (azione VIEW: Eden la accetta, provato)
         if r.hasData {
             return .success(Plan(player: r.player, package: pkg,
                                  arguments: "-a android.intent.action.VIEW -d \(quote(uri)) \(base)", untested: !viaTree))

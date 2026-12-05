@@ -12,7 +12,7 @@ enum ActiveWork {
     static var now: Set<Kind> {
         var k = Set<Kind>()
         if (queue?.activeCount ?? 0) > 0 { k.insert(.transfer) }
-        if SavesModel.shared.phase == .running { k.insert(.transfer) }
+        if SavesModel.shared.phase == .running || [.restoring, .migrating].contains(SaveBackupModel.shared.phase) { k.insert(.transfer) }
         if (sorting?.convertingCount ?? 0) > 0 || ChdModel.shared.phase == .running { k.insert(.conversion) }
         if CleanupModel.shared.phase == .running || AppsModel.shared.phase == .running { k.insert(.cleanup) }
         if EmulatorUpdater.shared.busy || ToolInstaller.shared.phase == .running { k.insert(.install) }

@@ -136,7 +136,9 @@ final class ExplorerModel: ObservableObject {
         thorPanel = .status
         then?()
     }
-    @Published var showSpace = false { didSet { if showSpace { thorPanel = nil } } }
+    @Published var showSpace = false { didSet { if showSpace { thorPanel = nil; showPatch = false } } }
+    /// «Applica patch»: pagina dentro il riquadro delle cartelle (barra laterale e Smistamento restano visibili).
+    @Published var showPatch = false { didSet { if showPatch { thorPanel = nil; showSpace = false } } }
     /// Cartella aperta dalla pagina «Spazio sul Thor»: si vede in «Tutti» e Indietro torna alla pagina col filtro di prima.
     var fromSpace: (filter: ContentFilter, previous: Place?, opened: Place)?
 
@@ -301,6 +303,7 @@ final class ExplorerModel: ObservableObject {
     func navigate(to p: Place, recordHistory: Bool = true, select: FileItem.ID? = nil) {
         thorPanel = nil     // si torna ai file: le pagine del Thor si chiudono
         showSpace = false   // e anche la pagina dello spazio
+        if !RomPatchModel.shared.running { showPatch = false }
         // uscendo dalla cartella aperta dallo spazio (non nelle sue sottocartelle) il filtro torna quello di prima
         if let fs = fromSpace, !p.path.hasPrefix(fs.opened.path) { contentFilter = fs.filter; fromSpace = nil }
         if let cur = place, cur != p, recordHistory {

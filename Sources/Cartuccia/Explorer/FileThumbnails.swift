@@ -1,4 +1,5 @@
 import SwiftUI
+import CartucciaCore
 import AppKit
 import ImageIO
 import ADBKit
@@ -18,8 +19,7 @@ final class ThumbnailStore: ObservableObject {
     private var running = 0
 
     nonisolated static var cacheDir: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.senzanomenero.cartuccia/miniature", isDirectory: true)
+        BackupFolders.cache.appendingPathComponent("miniature", isDirectory: true)
     }
 
     nonisolated static func key(_ item: FileItem) -> String {

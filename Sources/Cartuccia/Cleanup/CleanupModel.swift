@@ -334,13 +334,22 @@ final class CleanupModel: ObservableObject {
             }
         }
         var items: [Item] = []
+        // cartelle di giochi che sul Thor non ci sono più (nel dubbio nessuna: vedi OrphanFiles)
+        let switchGames = ConsoleLibrary.shared.gameFiles
+            .filter { ConsoleLibrary.systemID($0.folder) == "switch" && GameNames.kind(of: $0.name) == .game }.map(\.name)
+        let folders = du.split(separator: "\n").compactMap { $0.split(separator: "\t", maxSplits: 1).last.map { RemotePath.name(String($0)) } }
+        let orphan = switchGames.isEmpty ? [] : OrphanFiles.orphanShaderIDs(folders: folders, switchGames: switchGames)
         for line in du.split(separator: "\n") {
             let p = line.split(separator: "\t", maxSplits: 1)
-            guard p.count == 2, let kb = Int64(p[0]), kb > 5_000 else { continue }
+            guard p.count == 2, let kb = Int64(p[0]) else { continue }
             let path = String(p[1]), tid = RemotePath.name(path).lowercased()
             guard Cleanup.isShaderFolder(path, root: dir) else { continue }
-            items.append(Item(id: "shader:\(path)", title: names[tid] ?? L("Gioco \(tid.uppercased())"),
-                              detail: L("Eden · se ci stai giocando non svuotarla: tornerebbero gli scatti dei primi minuti."),
+            let isOrphan = orphan.contains(tid)
+            guard kb > 5_000 || (isOrphan && kb > 0) else { continue }
+            items.append(Item(id: "shader:\(path)", title: (names[tid] ?? L("Gioco \(tid.uppercased())")) + (isOrphan ? L(" · senza gioco") : ""),
+                              detail: isOrphan
+                                ? L("Eden · il gioco non è più sul Thor: la cache non serve più.")
+                                : L("Eden · se ci stai giocando non svuotarla: tornerebbero gli scatti dei primi minuti."),
                               size: kb * 1024, path: path, actions: [.clear]))
         }
         return Group(id: "shader", title: L("Shader degli emulatori"), symbol: "cube.transparent", color: ThorHome.lavender,
@@ -631,8 +640,7 @@ final class CleanupModel: ObservableObject {
     // MARK: esecuzione (solo dopo «Conferma»)
 
     static var macFolder: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Cartuccia/Spostati dal Thor", isDirectory: true)
+        BackupFolders.location(.moved)
     }
 
     /// Annulla: non si fa nulla e alla prossima apertura tornano le scelte proposte.
@@ -744,7 +752,7 @@ final class CleanupModel: ObservableObject {
         report.insert((Self.demo ? L("Anteprima — ") : "") + L("Fatto: \(ok) \(ok == 1 ? L("operazione") : L("operazioni")) · \(fmtSize(freed)) liberati sul Thor")
                       + (failed > 0 ? L(" · \(failed) non riuscite") : ""), at: 0)
         if Self.demo { report.insert(L("Niente è stato toccato: era una simulazione."), at: 1) }
-        else if toMac > 0 { report.insert(L("Copie sul Mac in Documenti › Cartuccia › Spostati dal Thor › \(stamp)"), at: 1) }
+        else if toMac > 0 { report.insert(L("Copie sul Mac in \(BackupFolders.Part.moved.shownPath) › \(stamp)"), at: 1) }
         // Subito il risultato: le voci fatte spariscono dall'elenco senza rifare tutto il controllo (prima si rifaceva
         // la scansione intera e anche un solo APK sembrava lentissimo). La libreria si aggiorna dopo, in sottofondo,
         // e solo se sono stati toccati file della cartella ROM.

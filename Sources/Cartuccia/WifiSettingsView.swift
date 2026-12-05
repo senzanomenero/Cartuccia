@@ -25,7 +25,11 @@ struct WifiSettingsView: View {
                 } else {
                     Label("Thor non collegato", systemImage: "wifi.slash").foregroundStyle(.secondary)
                 }
-                Toggle("Ricollegati da solo all'ultimo indirizzo", isOn: $device.wifiAutoReconnect)
+                // nel modulo raggruppato: testo a sinistra, interruttore a destra come le altre righe
+                LabeledContent("Ricollegati da solo all'ultimo indirizzo") {
+                    Toggle("Ricollegati da solo all'ultimo indirizzo", isOn: $device.wifiAutoReconnect)
+                        .labelsHidden().toggleStyle(.cartucciaSwitchOnly)
+                }
                 if let a = device.wifiAddress {
                     HStack {
                         Text("Ultimo indirizzo: \(a)").foregroundStyle(.secondary)

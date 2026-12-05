@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CartucciaCore
 
 /// Tutto quello che Cartuccia tiene sul Mac. Niente si cancella da solo: ogni voce ha «Mostra nel Finder» e «Sposta nel Cestino» con conferma
 /// (il Cestino del Mac resta recuperabile).
@@ -28,11 +29,8 @@ import AppKit
     @Published private(set) var sections: [Section] = []
     @Published private(set) var loading = false
 
-    static var documents: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Cartuccia", isDirectory: true)
-    }
     static var caches: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("com.senzanomenero.cartuccia", isDirectory: true)
+        BackupFolders.cache
     }
 
     var total: Int64 { sections.map(\.total).reduce(0, +) }
@@ -41,14 +39,16 @@ import AppKit
         guard !loading else { return }
         loading = true
         Task.detached(priority: .utility) {
-            let doc = await MacStorage.documents, cache = await MacStorage.caches
+            // posti attuali: la cartella scelta nella scheda Backup (o quelli predefiniti)
             let defs: [(String, String, String, String, URL, Bool)] = [
                 ("saves", L("Backup dei salvataggi"), L("Copie fatte prima di sostituire o rinominare un salvataggio sul Thor."),
-                 "arrow.triangle.2.circlepath", doc.appendingPathComponent("Backup salvataggi"), false),
+                 "arrow.triangle.2.circlepath", BackupFolders.location(.saves), false),
                 ("moved", L("Spostati dal Thor"), L("File tolti dal Thor con la Pulizia («Sposta sul Mac»): sono TUOI file, non copie."),
-                 "laptopcomputer.and.arrow.down", doc.appendingPathComponent("Spostati dal Thor"), false),
+                 "laptopcomputer.and.arrow.down", BackupFolders.location(.moved), false),
+                ("apk", L("Backup APK"), L("Copie degli APK fatte prima di aggiornare o disinstallare un'app del Thor."),
+                 "shippingbox", BackupFolders.location(.apk), false),
                 ("cache", L("Cache"), L("Copertine, loghi, miniature, indice LaunchBox, download: si riscaricano da soli se servono."),
-                 "internaldrive", cache, true),
+                 "internaldrive", BackupFolders.cache, true),
             ]
             var out: [Section] = []
             for d in defs {

@@ -30,6 +30,7 @@ struct ConversionSettingsView: View {
         case "cd-chd": return L("consigliata · un file solo al posto di .cue e tracce")
         case "dolphin-rvz": return L("consigliata · formato nativo di Dolphin")
         case "psp-chd": return L("facoltativa")
+        case "cart-zip": return L("facoltativa · solo dove la cartella accetta .zip")
         case "extract-7z": return L("solo se l'emulatore non legge l'archivio")
         default: return r.when == .unsupported ? L("necessaria") : L("facoltativa")
         }
@@ -75,7 +76,7 @@ struct ConversionSettingsView: View {
                 Stepper("Conversioni in parallelo: \(center.settings.parallel)",
                         value: $center.settings.parallel, in: 1...6)
                 Toggle("Dopo conversione e trasferimento riusciti, sposta gli originali nel Cestino",
-                       isOn: $center.settings.deleteOriginals).toggleStyle(.switch)
+                       isOn: $center.settings.deleteOriginals).toggleStyle(.cartucciaSwitch)
                 HStack {
                     Button("Modifica le regole…") {
                         _ = ConversionStore.loadConfig()
@@ -132,7 +133,7 @@ struct ConversionSettingsView: View {
         let master = Binding(get: { cdMaster }, set: { applyCD(rule, folders: names, master: $0, selection: sel) })
         return SettingsCard(title: rule.name, symbol: "opticaldisc", color: Color(hex: 0x8A80D8),
                             summary: Self.advice(rule) + L(" · scegli le console"), index: 7,
-                            accessory: AnyView(Toggle("", isOn: master).labelsHidden().toggleStyle(.switch))) {
+                            accessory: AnyView(Toggle("", isOn: master).labelsHidden().toggleStyle(.cartucciaSwitchOnly))) {
             ThorScroll {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .leading), count: 3),
                           alignment: .leading, spacing: 8) {
@@ -148,7 +149,7 @@ struct ConversionSettingsView: View {
                                 if f.games > 0 { Text("\(f.games)").font(.caption).foregroundStyle(.white.opacity(0.5)) }
                             }
                         }
-                        .toggleStyle(.checkbox)
+                        .toggleStyle(.cartucciaCheckbox)
                         .opacity(cdMaster ? 1 : 0.5)
                     }
                 }
@@ -167,7 +168,7 @@ struct ConversionSettingsView: View {
         return SettingsCard(title: rule.name, symbol: rule.when == .unsupported ? "exclamationmark.arrow.triangle.2.circlepath" : "arrow.triangle.2.circlepath",
                             color: rule.when == .unsupported ? ThorHome.red : Color(hex: 0x8A80D8),
                             summary: Self.advice(rule), index: index,
-                            accessory: AnyView(Toggle("", isOn: all).labelsHidden().toggleStyle(.switch)),
+                            accessory: AnyView(Toggle("", isOn: all).labelsHidden().toggleStyle(.cartucciaSwitchOnly)),
                             compact: compact, content: content)
     }
 
@@ -184,7 +185,7 @@ struct ConversionSettingsView: View {
         HStack {
             if let icon { ConsoleIcon(folderName: icon, size: 18) }
             Text(label).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-            Toggle("", isOn: on).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            Toggle("", isOn: on).labelsHidden().toggleStyle(.cartucciaSwitchOnly).controlSize(.small)
         }
     }
 
@@ -302,7 +303,7 @@ struct AppIconPicker: View {
             }
             Text("L'icona scelta vale mentre Cartuccia è aperta; nel Finder resta quella standard.")
                 .font(.caption2).foregroundStyle(.white.opacity(0.4)).fixedSize(horizontal: false, vertical: true)
-            row(L("Icona di Ayn Thor"), AppIconChoice.allCases.filter(\.isThor), selected: thorStore.choice.rawValue) {
+            row(L("Icona di AYN Thor"), AppIconChoice.allCases.filter(\.isThor), selected: thorStore.choice.rawValue) {
                 thorStore.choice = $0
             }
         }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import ADBKit
 import CartucciaCore
 
@@ -66,7 +67,7 @@ import CartucciaCore
 
     /// Nome vero (dall'APK) se già letto, altrimenti quello ricavato dal pacchetto.
     func title(_ a: App) -> String {
-        // PokeDaisy è la base di PokeLock e nell'APK ha lo stesso nome: si distinguono col nome noto
+        // nell'APK PokeDaisy condivide il nome con le sue varianti: si usa il nome noto
         if a.id == "com.pokedaisy.app" { return a.name }
         return AppIconStore.shared.labels[a.id] ?? a.name
     }
@@ -78,7 +79,9 @@ import CartucciaCore
     nonisolated static let tools: Set<String> = ["rip.moth.cocoonshell", "dev.imranr.obtainium", "com.odin.gameassistant", "ru.zdevs.zarchiver",
         "com.medhaapps.wififtpserver", "james.dsp", "com.moonbench.bifrost", "com.aure.clustertune", "com.feralai.o2ptweaks",
         "app.morphe.manager", "app.nanostack.pixelguide", "org.es_de.frontend"]
-    nonisolated static func kind(_ pkg: String) -> Kind { emulators.contains(pkg) ? .emulator : tools.contains(pkg) ? .tool : .other }
+    nonisolated static func kind(_ pkg: String) -> Kind {
+        emulators.contains(pkg) || EmulatorUpdates.entry(pkg) != nil ? .emulator : tools.contains(pkg) ? .tool : .other
+    }
 
     /// Nomi leggibili: Android non dà l'etichetta senza leggere l'APK; per le app note un nome, per le altre il pacchetto
     /// ripulito («com.x8bit.bitwarden» → «Bitwarden»).
@@ -118,6 +121,8 @@ import CartucciaCore
         defer { loading = false }
         let list = (try? await c.background { try $0.run("pm list packages -3 -i ; true") }) ?? ""
         guard list.contains("package:") else { return }     // Thor scollegato: resta l'elenco di prima
+        // un emulatore installato o tolto cambia «Avvia con ›»: si rilegge solo se l'elenco è già stato letto
+        if GameLauncher.shared.loadedSerial == c.serial { Task { await GameLauncher.shared.load(c, force: true) } }
         let stats = (try? await c.background { try $0.run("dumpsys diskstats ; true") }) ?? ""
         let vers = (try? await c.background { try $0.run("for p in $(pm list packages -3 | cut -d: -f2); do echo \"@@$p\"; dumpsys package \"$p\" 2>/dev/null | grep -E 'versionName=|lastUpdateTime=' | head -2; done ; true") }) ?? ""
         var version: [String: (String, Date?)] = [:]
@@ -185,11 +190,9 @@ import CartucciaCore
         var play: [App] = []
         for a in apps {
             if let it = emu[a.id] {
-                switch it.state {
-                case .update(let r): updates[a.id] = .emulator(r.version)
-                case .current, .newer: updates[a.id] = .latest
-                default: updates[a.id] = .unknown(L("controllo degli emulatori"))
-                }
+                if let r = it.preferredUpdate { updates[a.id] = .emulator(r.version) }
+                else if it.isUpToDate { updates[a.id] = .latest }
+                else { updates[a.id] = .unknown(L("controllo degli emulatori")) }
             } else if a.source == .play {
                 if askPlay { updates[a.id] = .checking; play.append(a) }
                 else { updates[a.id] = playVersions[a.id] ?? .unknown(L("Play Store non ancora controllato")) }
@@ -287,7 +290,7 @@ import CartucciaCore
 
     func cancel() { chosen = [:]; phase = .list }
 
-    func run(client c: ADBClient) async {
+    func run(client c: ADBClient, backupFirst: Bool = false) async {
         let todo = chosenApps
         guard !todo.isEmpty else { return }
         phase = .running
@@ -295,6 +298,13 @@ import CartucciaCore
         var ok = 0, freed: Int64 = 0, failed: [String] = []
         for a in todo {
             guard let act = chosen[a.id], a.blocked == nil else { continue }
+            if backupFirst {
+                step = L("Copio l'APK di \(title(a)) sul Mac…")
+                guard await ApkManager.shared.backup(a.id, name: title(a), client: c) else {
+                    failed.append(L("\(title(a)): copia dell'APK non riuscita, quindi NON è stata disinstallata."))
+                    continue
+                }
+            }
             step = "\(act.label): \(title(a))"
             let cmd = "pm uninstall \(AndroidShell.quote(a.id)) 2>&1"
             let out = (try? await c.background { try $0.shell(cmd, timeout: 120).output }) ?? ""
@@ -325,8 +335,13 @@ struct AppsPage: View {
     @EnvironmentObject var device: DeviceManager
     let close: () -> Void
     @State private var filter: AppsModel.Kind? = nil
+    /// Scheda «APK salvati»: app con copie sul Mac ma non più installate.
+    @State private var savedTab = false
     @State private var width: CGFloat = 820
     @ObservedObject private var drivers = DriverCheck.shared
+    @ObservedObject private var apk = ApkManager.shared
+    @AppStorage(ApkManager.beforeUninstallKey) private var backupBeforeUninstall = true
+    @AppStorage(ApkManager.beforeUpdateKey) private var backupBeforeUpdate = true
 
     /// Le card in alto e le app usano le stesse colonne: due, una sola se la finestra è stretta.
     var columns: Int { width - 56 >= 2 * 390 + 10 ? 2 : 1 }
@@ -341,6 +356,9 @@ struct AppsPage: View {
     }
 
     @ObservedObject var icons = AppIconStore.shared
+    var saved: [ApkManager.Saved] { apk.savedNotInstalled(installed: Set(model.apps.map(\.id))) }
+    /// Scheda «Emulatori»: tre sezioni (installati, altri installati, catalogo disponibile).
+    var emulatorTab: Bool { filter == .emulator && !savedTab && !model.onlyUpdates }
     var shown: [AppsModel.App] {
         model.apps.filter { (filter == nil || $0.kind == filter) && (!model.onlyUpdates || model.hasUpdate($0.id)) }
     }
@@ -351,7 +369,7 @@ struct AppsPage: View {
                 Button { model.cancel(); close() } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left").font(.system(size: 15, weight: .bold))
-                        Text("Ayn Thor").font(.system(.title3, design: .rounded).weight(.semibold))
+                        Text("AYN Thor").font(.system(.title3, design: .rounded).weight(.semibold))
                     }
                     .foregroundStyle(.white.opacity(0.85))
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -360,6 +378,14 @@ struct AppsPage: View {
                 .buttonStyle(.plain).keyboardShortcut(.cancelAction)
                 Text("App e aggiornamenti · \(model.apps.count) app · \(fmtSize(model.totalSize))").font(.callout).foregroundStyle(.white.opacity(0.5))
                 Spacer()
+                if apk.busy {
+                    ProgressView().controlSize(.small)
+                    Text(apk.step).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                } else if let m = apk.message {
+                    Text(m).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                    Button { apk.message = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.borderless).foregroundStyle(.white.opacity(0.5)).iconHelp(L("Chiudi"))
+                }
                 if model.loading { ProgressView().controlSize(.small) }
                 Button { if let c = device.client { Task { await model.load(client: c) } } } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless).foregroundStyle(.white.opacity(0.7)).disabled(model.loading || model.phase == .running)
@@ -368,11 +394,18 @@ struct AppsPage: View {
             .padding(.horizontal, 28)
             topCards.padding(.horizontal, 28)
             HStack(spacing: 6) {
-                chip(L("Tutte"), count: model.apps.count, on: filter == nil && !model.onlyUpdates) { filter = nil; model.onlyUpdates = false }
+                chip(L("Tutte"), count: model.apps.count, on: filter == nil && !model.onlyUpdates && !savedTab) { filter = nil; model.onlyUpdates = false; savedTab = false }
                 ForEach(AppsModel.Kind.allCases, id: \.self) { k in
-                    chip(k.title, count: model.apps.filter { $0.kind == k }.count, on: filter == k && !model.onlyUpdates) { filter = k; model.onlyUpdates = false }
+                    chip(k.title, count: model.apps.filter { $0.kind == k }.count, on: filter == k && !model.onlyUpdates && !savedTab) { filter = k; model.onlyUpdates = false; savedTab = false }
                 }
+                chip(L("APK salvati"), count: saved.count, on: savedTab) { savedTab = true; filter = nil; model.onlyUpdates = false }
+                    .help(L("App con una copia dell'APK sul Mac ma non più installate sul Thor"))
                 Spacer()
+                if !EmulatorUpdater.shared.updatable.isEmpty {
+                    Toggle("Copia di sicurezza prima di aggiornare", isOn: $backupBeforeUpdate)
+                        .toggleStyle(.cartucciaCheckbox).controlSize(.small).foregroundStyle(.white.opacity(0.75))
+                        .help(L("Prima di installare la nuova versione di un emulatore, Cartuccia salva sul Mac l'APK di quella attuale (Backup APK)"))
+                }
                 if EmulatorUpdater.shared.updatable.count > 1 {
                     Button("Aggiorna tutti gli emulatori") {
                         if let c = device.client { Task { await EmulatorUpdater.shared.updateAll(client: c); await model.checkUpdates() } }
@@ -381,7 +414,7 @@ struct AppsPage: View {
                     .help("Scarica le nuove versioni dalle fonti ufficiali e le installa: salvataggi e impostazioni restano")
                 }
                 if model.updatableCount > 0 {
-                    Button { filter = nil; model.onlyUpdates.toggle() } label: {
+                    Button { filter = nil; savedTab = false; model.onlyUpdates.toggle() } label: {
                         Label("Da aggiornare  \(model.updatableCount)", systemImage: "arrow.down.circle.fill").font(.caption.weight(.semibold))
                             .padding(.horizontal, 10).padding(.vertical, 5)
                             .foregroundStyle(model.onlyUpdates ? Color(hex: 0x231C52) : ThorHome.yellow)
@@ -407,9 +440,23 @@ struct AppsPage: View {
                 .padding(.horizontal, 28)
             }
             ScrollView {
+              VStack(spacing: 0) {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: columns), spacing: 10) {
-                    ForEach(shown) { a in AppRow(app: a, model: model) }
+                    if savedTab {
+                        ForEach(saved) { s in SavedApkRow(saved: s) }
+                    } else if !emulatorTab {
+                        ForEach(shown) { a in AppRow(app: a, model: model) }
+                    }
                 }
+                if emulatorTab {
+                    EmulatorsTab(model: model, columns: columns) { a in AppRow(app: a, model: model) }
+                }
+                if savedTab && saved.isEmpty {
+                    Text("Nessuna copia di app non più installate. Le copie si fanno dall'icona della scatola di ogni app.")
+                        .font(.callout).foregroundStyle(.white.opacity(0.5))
+                        .frame(maxWidth: .infinity).padding(.top, 30)
+                }
+              }
                 .padding(.horizontal, 28).padding(.bottom, 8)
             }
             .scrollIndicators(.never)
@@ -419,14 +466,7 @@ struct AppsPage: View {
                     .padding(.horizontal, 28)
             } else {
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label("«Aggiorna» e «Verifica» aprono sul Thor la pagina dello Store: l'aggiornamento si conferma lì.",
-                              systemImage: "arrow.up.forward.app").font(.caption).foregroundStyle(.white.opacity(0.6))
-                        Text("«Apri sul Thor» mostra la pagina dell'app nelle Impostazioni: la cache si svuota da lì.")
-                            .font(.caption).foregroundStyle(.white.opacity(0.5))
-                        Text("Gli emulatori invece li aggiorna Cartuccia. Le app di sistema non compaiono: non si possono togliere.")
-                            .font(.caption).foregroundStyle(.white.opacity(0.4))
-                    }
+                    AppsLegend()
                     Spacer()
                     ConfirmButton(count: model.chosen.count, size: model.freedEstimate, enabled: !model.chosen.isEmpty, unit: L("operazioni"), unitOne: L("operazione"),
                                   icon: AnyView(Image(systemName: "square.grid.2x2.fill").font(.system(size: 20)).foregroundStyle(SavesLogo.cream))) {
@@ -467,6 +507,8 @@ struct AppsPage: View {
                         .font(.headline).foregroundStyle(.white)
                 }
                 Text(un.map { model.title($0) }.joined(separator: " · ")).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                Toggle("Salva una copia dell'APK sul Mac prima di disinstallare", isOn: $backupBeforeUninstall)
+                    .toggleStyle(.cartucciaCheckbox).controlSize(.small).foregroundStyle(.white.opacity(0.85))
                 if un.contains(where: { $0.kind == .emulator }) {
                     Text("Attenzione: tra queste ci sono emulatori. I salvataggi e le impostazioni tenuti DENTRO l'app (es. in Android/data) spariscono con lei.")
                         .font(.caption).foregroundStyle(Color(hex: 0xFFD27A)).fixedSize(horizontal: false, vertical: true)
@@ -477,7 +519,8 @@ struct AppsPage: View {
                 Spacer()
                 Button {
                     guard let c = device.client else { return }
-                    Task { await model.run(client: c) }
+                    let backup = danger && backupBeforeUninstall
+                    Task { await model.run(client: c, backupFirst: backup) }
                 } label: {
                     Text("Disinstalla per sempre").font(.callout.weight(.semibold))
                         .padding(.horizontal, 18).padding(.vertical, 8)
@@ -627,8 +670,87 @@ struct PlayBorderLayer: NSViewRepresentable {
     }
 }
 
+/// Misura comune dei pulsanti a icona nella capsula della riga.
+enum AppRowIcon {
+    static let width: CGFloat = 30, height: CGFloat = 22
+    /// Tre segmenti da 30 + 2 spazi da 2: la capsula è identica su ogni riga (colonne allineate al pixel).
+    static let capsuleWidth: CGFloat = 3 * width + 2 * 2
+    /// Icone della capsula: una per azione, mai la freccia ↗ (che resta solo a «Aggiorna»/«Verifica» verso lo Store).
+    static let settings = "gearshape"
+    static let apk = "shippingbox"
+    static let uninstall = "trash"
+}
+
+/// Legenda in fondo alla pagina: le tre icone della capsula e i pulsanti verso lo Store.
+struct AppsLegend: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            row(AppRowIcon.settings, L("Impostazioni dell'app sul Thor: da lì Spazio di archiviazione → Svuota cache"))
+            row(AppRowIcon.apk, L("APK sul Mac: copia di sicurezza, reinstallazione di una copia (il numero = copie salvate)"))
+            row(AppRowIcon.uninstall, L("Disinstalla: si sceglie qui, si conferma in basso"))
+            row("arrow.up.forward.app", L("«Aggiorna» e «Verifica» aprono la pagina dello Store sul Thor; gli emulatori li aggiorna Cartuccia"))
+        }
+        .font(.caption).foregroundStyle(.white.opacity(0.55))
+    }
+    func row(_ icon: String, _ text: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                .frame(width: AppRowIcon.width, height: 16)
+                .background(Capsule().fill(.white.opacity(0.08)))
+            Text(text).lineLimit(1).truncationMode(.tail)
+        }
+    }
+}
+
+/// «APK salvati»: app non più sul Thor con la copia più recente, Reinstalla in un clic e cestino per la copia sul Mac.
+private struct SavedApkRow: View {
+    let saved: ApkManager.Saved
+    @ObservedObject var apk = ApkManager.shared
+    @ObservedObject var icons = AppIconStore.shared
+    @EnvironmentObject var device: DeviceManager
+    @State private var hover = false
+
+    var name: String { icons.labels[saved.id] ?? AppsModel.displayName(saved.id) }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AppIconView(pkg: saved.id, name: name, tint: Color(hex: 0x5C5294))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.callout.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                Text([saved.version, fmtSize(saved.size),
+                      saved.date.map { $0.formatted(.dateTime.day().month(.abbreviated).year(.twoDigits)) }].compactMap { $0 }
+                        .joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                Text(saved.copies == 1 ? L("1 copia sul Mac · non installata") : L("\(saved.copies) copie sul Mac · non installata"))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.4)).lineLimit(1)
+            }
+            .help(saved.id)
+            Spacer(minLength: 4)
+            Button { if let c = device.client { Task { await apk.reinstall(saved.latest, name: name, client: c) } } } label: {
+                Label("Reinstalla", systemImage: "arrow.down.app").font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+            .disabled(device.client == nil || apk.busy)
+            .help(L("Installa sul Thor la copia più recente (\(saved.version))"))
+            Button { apk.trashBackups(saved.id, name: name) } label: {
+                Image(systemName: "trash").font(.system(size: 12, weight: .semibold))
+                    .frame(width: AppRowIcon.width, height: AppRowIcon.height)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(2).background(Capsule().fill(.white.opacity(0.08)))
+            .iconHelp(L("Sposta nel Cestino le copie sul Mac"))
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(hover ? 0.09 : 0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.08)))
+        .onHover { hover = $0 }
+    }
+}
+
 /// Una app: iniziale su riquadro, nome, pacchetto, dimensioni e la scelta sempre visibile.
-private struct AppRow: View {
+struct AppRow: View {
     let app: AppsModel.App
     @ObservedObject var model: AppsModel
     @ObservedObject var icons = AppIconStore.shared
@@ -656,16 +778,22 @@ private struct AppRow: View {
             }
             .help("\(app.id)\n" + updateHelp)
             Spacer(minLength: 4)
+            if let e = EmulatorUpdates.entry(app.id), e.beta, e.hasDirectAPK || e.stableOnPlayStore {
+                BetaToggle(pkg: app.id)
+            }
+            // icone compatte (il nome dell'app non si taglia nelle colonne strette); il nome dell'azione è nel suggerimento
             HStack(spacing: 2) {
-                seg(L("Apri sul Thor"), on: false, color: ThorHome.green, enabled: device.client != nil) {
+                seg(AppRowIcon.settings, on: false, color: ThorHome.green, enabled: device.client != nil,
+                    help: L("Apri sul Thor: la pagina dell'app nelle Impostazioni (da lì Spazio di archiviazione → Svuota cache)")) {
                     if let c = device.client { Task { await model.openSettings(app, client: c) } }
                 }
-                .help(L("Apre sul Thor la pagina dell'app: da lì Spazio di archiviazione → Svuota cache"))
-                seg(L("Disinstalla"), on: pick == .uninstall, color: ThorHome.red, enabled: app.blocked == nil) { toggle(.uninstall) }
-                    .help(app.blocked.map { "\($0): non si disinstalla da qui" } ?? "")
+                ApkRowMenu(pkg: app.id, name: model.title(app))
+                seg(AppRowIcon.uninstall, on: pick == .uninstall, color: ThorHome.red, enabled: app.blocked == nil,
+                    help: app.blocked.map { L("\($0): non si disinstalla da qui") } ?? L("Disinstalla (scegli, poi Conferma)")) { toggle(.uninstall) }
             }
-            .fixedSize()
+            .frame(width: AppRowIcon.capsuleWidth, height: AppRowIcon.height)
             .padding(2).background(Capsule().fill(.white.opacity(0.08)))
+            .fixedSize()
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -688,7 +816,9 @@ private struct AppRow: View {
 
     /// Aggiornamento in vista accanto al nome: «Aggiorna» (emulatori: lo fa Cartuccia; Play Store: apre la pagina sul Thor).
     @ViewBuilder var updateBadge: some View {
-        if model.watching.contains(app.id), model.updates[app.id] != .latest {
+        if let it = emu.item(app.id), EmulatorStatusBadges.handles(it) {
+            EmulatorStatusBadges(item: it, app: app, model: model)
+        } else if model.watching.contains(app.id), model.updates[app.id] != .latest {
             HStack(spacing: 4) {
                 ProgressView().controlSize(.mini)
                 Text("Aggiorna sul Thor…").font(.caption2.weight(.semibold)).lineLimit(1)
@@ -710,7 +840,12 @@ private struct AppRow: View {
                 Text(what).font(.caption2).foregroundStyle(ThorHome.yellow).lineLimit(1)
             } else {
                 Button { if let c = device.client { Task { await emu.update(app.id, client: c); await model.checkUpdates() } } } label: {
-                    badge(L("Aggiorna · \(v)"), icon: "arrow.down.circle.fill")
+                    // dal canale Beta: si dice chiaramente
+                    if emu.item(app.id)?.preferredUpdate?.channel == .beta {
+                        badge(L("Beta · \(v)"), icon: "flask.fill")
+                    } else {
+                        badge(L("Aggiorna · \(v)"), icon: "arrow.down.circle.fill")
+                    }
                 }
                 .buttonStyle(.plain).disabled(emu.busy)
             }
@@ -744,14 +879,15 @@ private struct AppRow: View {
         if model.phase == .done { model.phase = .list }
     }
 
-    func seg(_ label: String, on: Bool, color: Color, enabled: Bool, action: @escaping () -> Void) -> some View {
+    func seg(_ icon: String, on: Bool, color: Color, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.caption.weight(.semibold))
-                .padding(.horizontal, 9).padding(.vertical, 4)
+            Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                .frame(width: AppRowIcon.width, height: AppRowIcon.height)
                 .foregroundStyle(on ? .white : .white.opacity(enabled ? 0.6 : 0.2))
                 .background(Capsule().fill(on ? color : .clear))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain).disabled(!enabled)
+        .iconHelp(help)
     }
 }

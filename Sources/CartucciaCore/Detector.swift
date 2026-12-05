@@ -192,11 +192,7 @@ public struct Detector: Sendable {
     }
 
     /// 7-Zip: prima quello incluso nell'app (Contents/Resources/bin, vedi Scripts/fetch_tools.sh), poi quello del Mac.
-    public static var sevenZip: String? {
-        ([Bundle.main.resourceURL?.appendingPathComponent("bin/7zz").path].compactMap { $0 }
-            + ["/opt/homebrew/bin/7zz", "/usr/local/bin/7zz", "/opt/homebrew/bin/7z", "/usr/local/bin/7z"])
-            .first { FileManager.default.isExecutableFile(atPath: $0) }
-    }
+    public static var sevenZip: String? { BundledTools.sevenZip }
 
     /// Nomi dei file dentro un archivio qualsiasi. Solo lettura dell'indice.
     public static func archiveEntries(_ url: URL) -> [String]? {

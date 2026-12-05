@@ -14,7 +14,7 @@ import CartucciaCore
     private var working = false
 
     nonisolated static var dir: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("com.senzanomenero.cartuccia/app-icone", isDirectory: true)
+        BackupFolders.cache.appendingPathComponent("app-icone", isDirectory: true)
     }
     static var labelsFile: URL { dir.appendingPathComponent("nomi.json") }
 

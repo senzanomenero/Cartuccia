@@ -153,6 +153,20 @@ do {
         for e in AXML.elements(d) {
             print(String(repeating: "  ", count: e.depth) + e.name, e.attrs.map { String(format: "%@[%08x]=t%02x:%08x %@", $0.name, $0.resID, $0.dataType, $0.data, $0.string ?? "") })
         }
+    case "apkremote":
+        // cartuccia-cli apkremote <url|file>: pacchetto, versionCode e firma di un APK (via Range, senza scaricarlo tutto)
+        guard args.count >= 2 else { fail("manca l'indirizzo") }
+        let reader: ApkInspect.Reader = args[1].hasPrefix("http") ? ApkInspect.HTTPReader(URL(string: args[1])!)
+            : ApkInspect.FileReader(URL(fileURLWithPath: args[1]))
+        let sem = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var out = ""
+        Task.detached {
+            do { let i = try await ApkInspect.inspect(reader); out = "\(i.package) | \(i.versionName ?? "?") | \(i.versionCode.map(String.init) ?? "?") | firma \(i.signature ?? "?")" }
+            catch { out = "errore: \(error)" }
+            sem.signal()
+        }
+        sem.wait()
+        print(out)
     case "apkinfo":
         // cartuccia-cli apkinfo <AndroidManifest.xml> <resources.arsc>: nome e icona di un'app (lettura)
         guard args.count >= 3, let m = FileManager.default.contents(atPath: args[1]) else { fail("servono manifest e arsc") }

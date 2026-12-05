@@ -91,27 +91,36 @@ struct AppsCard: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(n > 0 ? L("da aggiornare") : (current == 1 ? L("aggiornata") : L("aggiornate")))
                                     .font(.system(.title2, design: .rounded).weight(.semibold)).foregroundStyle(.white.opacity(0.85))
-                                Text(checking ? L("confronto le versioni…") : n > 0 ? L("aggiornamenti pronti") : L("controllate da Cartuccia"))
-                                    .font(.caption).foregroundStyle(.white.opacity(0.5))
+                                if !checking && n > 0 {
+                                    // con aggiornamenti pronti le aggiornate diventano un'etichetta compatta qui, così
+                                    // sotto restano al massimo quattro colonne
+                                    Label { Text(verbatim: "\(current) ") + Text(current == 1 ? L("aggiornata") : L("aggiornate")) } icon: {
+                                        Image(systemName: "checkmark.circle.fill")
+                                    }
+                                    .font(.caption.weight(.semibold)).foregroundStyle(ThorHome.green)
+                                    .help(L("App già all'ultima versione, controllate da Cartuccia"))
+                                } else {
+                                    Text(checking ? L("confronto le versioni…") : L("controllate da Cartuccia"))
+                                        .font(.caption).foregroundStyle(.white.opacity(0.5))
+                                }
                             }
                             .lineLimit(1).minimumScaleFactor(0.7)
                         }
-                        HStack(alignment: .top, spacing: 0) {
-                            if n > 0 {
-                                column(icon: "checkmark.circle", "\(current)", L("aggiornate"), color: ThorHome.green)
-                                Spacer(minLength: 4)
+                        // Una fila se c'entra, altrimenti due righe ordinate da due colonne.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .top, spacing: 0) {
+                                ForEach(Array(stats.enumerated()), id: \.offset) { i, st in
+                                    if i > 0 { Spacer(minLength: 14) }
+                                    column(icon: st.icon, st.value, st.label, help: st.help, color: st.color)
+                                }
                             }
-                            column(icon: "hand.tap", "\(manual)", L("a mano"),
-                                   help: L("Per queste app la versione nuova non si legge da fuori (Play Store, Obtainium, APK): nella pagina «Verifica» apre sul Thor il posto dove aggiornarle"))
-                            Spacer(minLength: 4)
-                            column(icon: "internaldrive", fmtSize(apps.totalSize), L("occupate"), help: L("Spazio occupato dalle app"))
-                            Spacer(minLength: 4)
-                            column(icon: "clock.arrow.2.circlepath", fmtSize(cache), L("di cache"), help: L("Cache delle app"))
-                            if let d = drivers.status {
-                                Spacer(minLength: 4)
-                                column(icon: "cpu", d.newer ? d.latest : d.installed, d.newer ? L("Turnip nuovo") : L("Turnip"),
-                                       help: d.newer ? L("Driver nuovo per Eden: si aggiunge dalla pagina") : L("Driver grafico di Eden"),
-                                       color: d.newer ? ThorHome.yellow : nil)
+                            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
+                                ForEach(Array(stride(from: 0, to: stats.count, by: 2)), id: \.self) { i in
+                                    GridRow {
+                                        compactStat(stats[i])
+                                        if i + 1 < stats.count { compactStat(stats[i + 1]) }
+                                    }
+                                }
                             }
                         }
                     }
@@ -133,6 +142,36 @@ struct AppsCard: View {
             .iconHelp(L("Controlla di nuovo")).padding(10)
         }
         .task(id: device.client?.serial) { recheck(force: false) }
+    }
+
+    /// Statistiche sotto il numero: al massimo quattro (le aggiornate, se servono, stanno accanto al numero).
+    struct Stat { let icon: String; let value: String; let label: String; let help: String; var color: Color? = nil }
+    var stats: [Stat] {
+        var v = [
+            Stat(icon: "hand.tap", value: "\(manual)", label: L("a mano"),
+                 help: L("Per queste app la versione nuova non si legge da fuori (Play Store, Obtainium, APK): nella pagina «Verifica» apre sul Thor il posto dove aggiornarle")),
+            Stat(icon: "internaldrive", value: fmtSize(apps.totalSize), label: L("occupate"), help: L("Spazio occupato dalle app")),
+            Stat(icon: "clock.arrow.2.circlepath", value: fmtSize(cache), label: L("di cache"), help: L("Cache delle app")),
+        ]
+        if let d = drivers.status {
+            v.append(Stat(icon: "cpu", value: d.newer ? d.latest : d.installed, label: d.newer ? L("Turnip nuovo") : L("Turnip"),
+                          help: d.newer ? L("Driver nuovo per Eden: si aggiunge dalla pagina") : L("Driver grafico di Eden"),
+                          color: d.newer ? ThorHome.yellow : nil))
+        }
+        return v
+    }
+
+    /// Versione compatta per le schede strette: icona, valore ed etichetta su una riga.
+    func compactStat(_ s: Stat) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: s.icon).font(.system(size: 11, weight: .semibold)).frame(width: 14)
+                .foregroundStyle(s.color ?? .white.opacity(0.6))
+            Text(s.value).font(.system(.callout, design: .rounded).weight(.semibold)).monospacedDigit()
+                .foregroundStyle(s.color ?? .white)
+            Text(s.label).font(.caption).foregroundStyle(.white.opacity(0.5))
+        }
+        .lineLimit(1).fixedSize()
+        .help(s.help)
     }
 
     /// Una colonna della fila sotto il numero: segno (tratto dell'anello o icona), valore, etichetta.

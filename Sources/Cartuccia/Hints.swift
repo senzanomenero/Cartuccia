@@ -33,20 +33,37 @@ enum Hints {
     }
 }
 
-/// Riga in Cartuccia → Altro: fa ricomparire gli avvisi spenti.
+/// Barra in Cartuccia → Altro: fa ricomparire gli avvisi spenti (metà sinistra della riga, accanto agli aggiornamenti).
 struct HintsResetRow: View {
     @State private var off = Hints.anyOff
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "bell.badge").foregroundStyle(.white.opacity(0.7))
-            Text(off ? L("Alcuni avvisi sono nascosti («Non mostrare più»).") : L("Tutti gli avvisi sono attivi."))
-                .font(.callout).foregroundStyle(.white.opacity(0.75))
-            Spacer()
-            Button("Mostra di nuovo gli avvisi") { Hints.resetAll(); off = false }
+        AltroBar(symbol: "bell.badge", title: L("Avvisi")) {
+            Button(L("Mostra di nuovo")) { Hints.resetAll(); off = false }
                 .disabled(!off).buttonStyle(CartucciaButtonStyle())
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white.opacity(0.06)))
+        .help(off ? L("Alcuni avvisi sono nascosti («Non mostrare più»).") : L("Tutti gli avvisi sono attivi."))
         .onAppear { off = Hints.anyOff }
+    }
+}
+
+/// Barra compatta della scheda «Altro» su UNA riga (icona crema, titolo, comandi a destra): stessa altezza, fondo e
+/// raggio del registro diagnostico, così le barre si impilano senza scorrere.
+struct AltroBar<Trailing: View>: View {
+    let symbol: String
+    let title: String
+    @ViewBuilder var trailing: Trailing
+    static var height: CGFloat { 58 }
+    var body: some View {
+        HStack(spacing: 10) {
+            CreamGlyph(symbol: symbol, size: 24)
+            Text(title).font(.system(.callout, design: .rounded).weight(.semibold)).foregroundStyle(.white)
+                .lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: Self.height, maxHeight: Self.height)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.08)))
     }
 }

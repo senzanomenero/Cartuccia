@@ -172,7 +172,7 @@ struct SavesPage: View {
                 Button { saves.useMacFor = [:]; saves.orphanPick = []; close() } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left").font(.system(size: 15, weight: .bold))
-                        Text("Ayn Thor").font(.system(.title3, design: .rounded).weight(.semibold))
+                        Text("AYN Thor").font(.system(.title3, design: .rounded).weight(.semibold))
                     }
                     .foregroundStyle(.white.opacity(0.85))
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -233,7 +233,7 @@ struct SavesPage: View {
                 }
                 .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
             }
-            Text("Sul Thor non c'è più un gioco con questo nome (forse cancellato o rinominato). Quelli scelti vanno sul Mac, in Documenti › Cartuccia › Spostati dal Thor: niente viene eliminato.")
+            Text("Salvataggi e salvataggi di stato di RetroArch: sul Thor non c'è più un gioco con questo nome (forse cancellato o rinominato). Quelli scelti vanno sul Mac, in \(BackupFolders.Part.moved.shownPath): niente viene eliminato.")
                 .font(.caption).foregroundStyle(.white.opacity(0.5)).fixedSize(horizontal: false, vertical: true)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 10, alignment: .top)], spacing: 10) {
                 ForEach(saves.orphans) { s in OrphanPill(save: s, saves: saves) }
@@ -262,7 +262,7 @@ struct SavesPage: View {
                 }
             }
             if !list.isEmpty {
-                Text("Prima una copia di ognuno va sul Mac (Documenti › Cartuccia › Backup salvataggi). Chiudi i giochi sul Thor.")
+                Text("Prima una copia di ognuno va sul Mac (\(BackupFolders.Part.saves.shownPath)). Chiudi i giochi sul Thor.")
                     .font(.caption).foregroundStyle(.white.opacity(0.55))
             }
             if !saves.orphanPick.isEmpty {
@@ -272,7 +272,7 @@ struct SavesPage: View {
                     Text("\(n) \(n == 1 ? L("salvataggio senza gioco verrà spostato") : L("salvataggi senza gioco verranno spostati")) sul Mac")
                         .font(.headline).foregroundStyle(.white)
                 }
-                Text("Copia verificata (SHA‑1) in Documenti › Cartuccia › Spostati dal Thor, poi tolti dal Thor.")
+                Text("Copia verificata (SHA‑1) in \(BackupFolders.Part.moved.shownPath), poi tolti dal Thor.")
                     .font(.caption).foregroundStyle(.white.opacity(0.55))
             }
             HStack {

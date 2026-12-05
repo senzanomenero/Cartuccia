@@ -174,7 +174,7 @@ struct HealthReport: View {
                 Button(action: close) {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left").font(.system(size: 15, weight: .bold))
-                        Text("Ayn Thor").font(.system(.title3, design: .rounded).weight(.semibold))
+                        Text("AYN Thor").font(.system(.title3, design: .rounded).weight(.semibold))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12).padding(.vertical, 7)
@@ -236,7 +236,7 @@ struct HealthReport: View {
         .fontDesign(.rounded)
         .overlay {
             if let m = managing {
-                HealthManager(sections: HealthSection.all(), current: m,
+                HealthManager(current: m,
                               back: { withAnimation(.smooth(duration: 0.35)) { managing = nil } }) { i in action(i) }
                     .padding(.horizontal, 28).padding(.bottom, 6)
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -247,7 +247,9 @@ struct HealthReport: View {
             Button("Sposta") { if let m = confirmMove { move(m.0, to: m.1) }; confirmMove = nil }
             Button("Annulla", role: .cancel) { confirmMove = nil }
         } message: {
-            Text("Restano sul Thor, solo in un'altra cartella. Cocoon non li mostrerà più come giochi.")
+            device.hasCocoon
+                ? Text("Restano sul Thor, solo in un'altra cartella. Cocoon non li mostrerà più come giochi.")
+                : Text("Restano sul Thor, solo in un'altra cartella.")
         }
         .confirmationDialog("Eliminare \(confirmDelete?.count ?? 0) file dal Thor per sempre?", isPresented: Binding(
             get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
@@ -412,7 +414,7 @@ struct DuplicatesCard: View {
                                     })) {
                                         Text("\(f.name) · \(fmtSize(f.size))").font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
                                     }
-                                    .toggleStyle(.checkbox)
+                                    .toggleStyle(.cartucciaCheckbox)
                                     .disabled(!toDelete.contains(f.path) && kept <= 1)   // almeno una copia resta
                                 }
                             }
@@ -612,7 +614,7 @@ struct WifiCard: View {
                     line(L("Dal cavo dura fino al riavvio del Thor; abbinandolo basta poi il riquadro «Debug wireless»."))
                 }
                 Spacer(minLength: 0)
-                Toggle("Ricollegati da solo", isOn: $device.wifiAutoReconnect).toggleStyle(.switch).controlSize(.mini)
+                Toggle("Ricollegati da solo", isOn: $device.wifiAutoReconnect).toggleStyle(.cartucciaSwitch).controlSize(.mini)
                     .font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

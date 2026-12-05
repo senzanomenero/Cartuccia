@@ -211,6 +211,8 @@ struct ThorHome: View {
     static let yellow = Color(hex: 0xF3C704)
     static let red = Color(hex: 0xE4001B)
     static let lavender = Color(hex: 0x8A80D8)
+    /// Verde chiaro delle icone di Pulizia/Salute (cima della sfumatura «Integrità»): stato «tutto a posto».
+    static let mint = Color(hex: 0x5FD38E)
 
     var volume: DeviceManager.Volume? { device.volumes.first { $0.volume.kind == .internalStorage } ?? device.volumes.first }
     /// Con la microSD gli anelli sono cinque: un po' più piccoli, così la riga resta nella finestra.
@@ -269,7 +271,7 @@ struct ThorHome: View {
     var overview: some View {
         VStack(spacing: 16) {
             // Stessa intestazione della pagina Cartuccia (misure identiche al pixel); a destra i numeri del Thor.
-            PageHeader(image: thorIcon.image, title: L("Ayn Thor"), subtitle: subtitle, accent: verdict,
+            PageHeader(image: thorIcon.image, title: L("AYN Thor"), subtitle: subtitle, accent: verdict,
                        accentColor: hot != nil ? Color(hex: 0xFF8A8A) : health.lastRun == nil ? Color(hex: 0xB4ADDC)
                            : health.problemCount > 0 ? Color(hex: 0xFFD27A) : Color(hex: 0x9BE7B4),
                        shown: shown) {
@@ -559,7 +561,7 @@ struct ThorSidebarCard: View {
                     else { Image(systemName: "gamecontroller.fill") }
                 }
                 .frame(width: SidebarButton<EmptyView>.bigIcon, height: SidebarButton<EmptyView>.bigIcon)
-                Text("Ayn Thor").font(SidebarButton<EmptyView>.bigFont).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                Text("AYN Thor").font(SidebarButton<EmptyView>.bigFont).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if let b = status.battery {
                     BatteryBadge(level: b, charging: status.charging)
                         .help(status.charging ? "Batteria \(b)%, in carica" : "Batteria \(b)%")
@@ -575,7 +577,7 @@ struct ThorSidebarCard: View {
         .modifier(SidebarKeyFocus(id: KeyNav.thorID))
         .contextMenu { Menu("Gioca sul Mac") { ScreenMirrorMenu(model: model) } }
         .onHover { hovering = $0 }
-        .accessibilityLabel("Ayn Thor: stato, salute della libreria, duplicati, BIOS e Wi‑Fi")
+        .accessibilityLabel("AYN Thor: stato, salute della libreria, duplicati, BIOS e Wi‑Fi")
         // Stato ogni minuto; salute della libreria una volta per collegamento, appena la libreria è pronta.
         .task(id: device.connectedDevice?.serial) {
             while !Task.isCancelled, let c = device.client {

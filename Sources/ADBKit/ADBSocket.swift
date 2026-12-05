@@ -46,6 +46,11 @@ final class ADBSocket {
         if fd >= 0 { Darwin.close(fd); fd = -1 }
     }
 
+    /// Sblocca una lettura in corso da un altro thread (la connessione si chiude, adbd ferma il comando remoto).
+    func shutdownBoth() {
+        if fd >= 0 { Darwin.shutdown(fd, SHUT_RDWR) }
+    }
+
     func setTimeout(_ seconds: TimeInterval) {
         var tv = timeval(tv_sec: Int(seconds), tv_usec: Int32((seconds - floor(seconds)) * 1_000_000))
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))

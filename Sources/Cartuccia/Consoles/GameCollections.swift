@@ -116,6 +116,7 @@ final class GameCollections: ObservableObject {
         }
         if changed { save() }
         GameOriginStore.shared.moved(from: old, to: new)
+        LaunchPrefsStore.shared.moved(from: old, to: new)
     }
 
     /// Da qualsiasi thread (coda dei trasferimenti).

@@ -2,178 +2,278 @@ import SwiftUI
 import ADBKit
 import CartucciaCore
 
-/// Aggiornamenti degli emulatori del Thor: controlla le fonti ufficiali (`EmulatorUpdates.catalog`), scarica l'APK sul Mac
-/// e lo installa via ADB con `pm install -r` (dati e impostazioni restano; Android rifiuta firme diverse e versioni più vecchie).
+/// Emulatori del Thor: controlla le fonti ufficiali (`EmulatorUpdates.catalog`), scarica l'APK sul Mac e lo installa via
+/// ADB con `pm install -r` (mai `-d`: dati e impostazioni restano; Android rifiuta firme diverse e versioni più vecchie).
+/// Prima di proporre un aggiornamento legge, SENZA scaricarlo, manifest e firma dell'APK ufficiale (richieste Range):
+/// versionCode per il confronto e firma per avvisare quando l'app sul Thor viene da un'altra fonte.
 @MainActor
 final class EmulatorUpdater: ObservableObject {
     static let shared = EmulatorUpdater()
+    typealias E = EmulatorUpdates
 
     enum State: Equatable {
         case checking
-        case update(EmulatorUpdates.Release)
-        case current
-        case newer(String)          // installata più nuova dell'ultima stabile
-        case dev(String?)           // build di sviluppo; ultima stabile, se nota
-        case unavailable(String)    // nessuna fonte controllabile
+        case ready(E.Verdict)
+        case unavailable(String)    // nessuna fonte controllabile (o solo Play Store)
         case failed(String)
         case working(String, Double?)
         case done(String)
     }
 
     struct Item: Identifiable, Equatable {
-        let entry: EmulatorUpdates.Entry
-        var installed: String
+        let entry: E.Entry
+        var installed: E.Installed
         var state: State
         var id: String { entry.package }
+        var verdict: E.Verdict? { if case .ready(let v) = state { return v } else { return nil } }
+        /// Aggiornamento da fare con un clic: la Beta (se proposta) è più nuova della Stabile.
+        /// Aggiornato: nessuna novità sui canali seguiti e stessa fonte.
+        var isUpToDate: Bool {
+            guard let v = verdict, v.otherSource == nil, v.updates.isEmpty else { return false }
+            let ok: (E.Outcome?) -> Bool = { $0 == .current || $0 == .ahead }
+            return ok(v.stable) || ok(v.beta)
+        }
+        var preferredUpdate: E.Release? {
+            guard let v = verdict else { return nil }
+            if case .update(let r)? = v.beta { return r }
+            if case .update(let r)? = v.stable { return r }
+            return nil
+        }
     }
 
     @Published private(set) var items: [Item] = []
     @Published private(set) var lastCheck: Date?
     @Published private(set) var checking = false
+    /// Installazioni dal «Catalogo disponibile» (per pacchetto).
+    @Published private(set) var installing: [String: State] = [:]
+    /// Emulatori con il canale Beta attivo (scelta dell'utente, per emulatore).
+    @Published private(set) var betaOn: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "emulatorBetaChannel") ?? [])
     private var checkedSerial: String?
+    private var releases: [String: E.Releases] = [:]
 
-    var updatable: [Item] { items.filter { if case .update = $0.state { return true } else { return false } } }
-    var busy: Bool { items.contains { if case .working = $0.state { return true } else { return false } } }
+    let http = CachedHTTP(directory: BackupFolders.cache.appendingPathComponent("fonti-emulatori", isDirectory: true))
+    private var infoCache: [String: ApkInspect.Info] = {
+        let u = BackupFolders.cache.appendingPathComponent("fonti-emulatori/apk-info.json")
+        return (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode([String: ApkInspect.Info].self, from: $0) } ?? [:]
+    }()
 
-    /// Controlla le versioni (al massimo ogni 6 ore per lo stesso Thor, salvo `force`).
+    var updatable: [Item] { items.filter { $0.preferredUpdate != nil } }
+    var busy: Bool {
+        items.contains { if case .working = $0.state { return true } else { return false } }
+            || installing.values.contains { if case .working = $0 { return true } else { return false } }
+    }
+    func item(_ pkg: String) -> Item? { items.first { $0.id == pkg } }
+
+    func setBeta(_ pkg: String, _ on: Bool, client c: ADBClient?) {
+        if on { betaOn.insert(pkg) } else { betaOn.remove(pkg) }
+        UserDefaults.standard.set(betaOn.sorted(), forKey: "emulatorBetaChannel")
+        if let i = items.firstIndex(where: { $0.id == pkg }) { items[i].state = .checking }
+        Task { await refresh(pkg) }
+    }
+
+    /// Controlla le versioni (al massimo ogni 6 ore per lo stesso Thor, salvo `force`; la rete ha la sua cache).
     func check(_ c: ADBClient, force: Bool = false) async {
         if checking || busy { return }
         if !force, checkedSerial == c.serial, let l = lastCheck, Date().timeIntervalSince(l) < 6 * 3600 { return }
         checking = true
         defer { checking = false }
-        let installed = await installedVersions(c)
-        var list = EmulatorUpdates.catalog.compactMap { e -> Item? in
-            installed[e.package].map { Item(entry: e, installed: $0, state: .checking) }
+        let installed = await installedInfo(c)
+        items = E.catalog.compactMap { e in installed[e.package].map { Item(entry: e, installed: $0, state: .checking) } }
+        await withTaskGroup(of: Void.self) { g in
+            for it in items { g.addTask { await self.refresh(it.id, force: force) } }
         }
-        // Un solo emulatore per nome (es. due pacchetti di Azahar)
-        var seen = Set<String>()
-        list = list.filter { seen.insert($0.entry.name).inserted }
-        items = list
-
-        let sources = list.map(\.entry.source)
-        let results = await withTaskGroup(of: (Int, Result<EmulatorUpdates.Release, Error>).self) { g in
-            for (i, s) in sources.enumerated() {
-                if case .none = s { continue }
-                g.addTask { do { return (i, .success(try await EmulatorUpdates.latest(for: s))) } catch { return (i, .failure(error)) } }
-            }
-            var out: [Int: Result<EmulatorUpdates.Release, Error>] = [:]
-            for await (i, r) in g { out[i] = r }
-            return out
-        }
-        for i in items.indices {
-            let it = items[i]
-            if case .none(let reason) = it.entry.source { items[i].state = .unavailable(reason); continue }
-            switch results[i] {
-            case .success(let r):
-                switch EmulatorUpdates.compare(installed: it.installed, latest: r.version) {
-                case .update: items[i].state = .update(r)
-                case .current: items[i].state = .current
-                case .newer: items[i].state = .newer(r.version)
-                case .devBuild: items[i].state = .dev(r.version)
-                case .unknown: items[i].state = .dev(r.version)
-                }
-            case .failure(let e):
-                if case EmulatorUpdates.FetchError.badResponse(let code) = e, code == 403 || code == 429 {
-                    items[i].state = .failed(L("Troppi controlli: riprova più tardi"))
-                } else {
-                    items[i].state = .failed(L("Fonte non raggiungibile"))
-                }
-            case .none:
-                items[i].state = .failed(L("Fonte non raggiungibile"))
-            }
-        }
-        // Prima gli aggiornamenti, poi gli aggiornati, infine il resto
-        items.sort { rank($0.state) < rank($1.state) }
+        items.sort { rank($0) < rank($1) }
         lastCheck = Date()
         checkedSerial = c.serial
     }
 
-    private func rank(_ s: State) -> Int {
-        switch s {
-        case .update: 0
-        case .working, .done: 0
-        case .failed: 1
-        case .current, .newer: 2
-        case .dev: 3
-        case .checking: 4
-        case .unavailable: 5
+    /// Stato di un emulatore: fonte (con cache) → lettura degli APK candidati → verdetto.
+    private func refresh(_ pkg: String, force: Bool = false) async {
+        guard let it = item(pkg) else { return }
+        let e = it.entry
+        switch e.source {
+        case .none(let reason): set(pkg, .unavailable(reason)); return
+        case .playStore: set(pkg, .unavailable(L("Si aggiorna dal Play Store"))); return
+        default: break
+        }
+        if e.stableOnPlayStore, !betaOn.contains(pkg) {
+            set(pkg, .unavailable(L("La versione Stabile si aggiorna dal Play Store"))); return
+        }
+        do {
+            let r = try await releases(e, force: force)
+            let s = await candidate(r.stable, for: e)
+            let b = await candidate(r.beta, for: e)
+            guard let cur = item(pkg) else { return }
+            set(pkg, .ready(E.verdict(cur.installed, stable: s, beta: b, betaOn: betaOn.contains(pkg), entry: e)))
+        } catch CachedHTTP.Failure.rateLimited(let until) {
+            set(pkg, .failed(L("Troppi controlli: riprova dopo le \(until.formatted(date: .omitted, time: .shortened))")))
+        } catch E.FetchError.notFound {
+            set(pkg, .failed(L("Nessun APK adatto nell'ultima versione")))
+        } catch {
+            set(pkg, .failed(L("Fonte non raggiungibile")))
         }
     }
 
-    private func installedVersions(_ c: ADBClient) async -> [String: String] {
-        let pkgs = EmulatorUpdates.catalog.map(\.package).joined(separator: " ")
+    private func releases(_ e: E.Entry, force: Bool = false) async throws -> E.Releases {
+        if !force, let r = releases[e.package] { return r }
+        let r = try await E.releases(for: e.source, http: http, force: force)
+        releases[e.package] = r
+        return r
+    }
+
+    /// Manifest e firma dell'APK ufficiale (letti a pezzi, una volta per indirizzo). Pacchetto diverso = scartato.
+    private func candidate(_ r: E.Release?, for e: E.Entry) async -> E.Candidate? {
+        guard let r else { return nil }
+        let info = await inspect(r.apk)
+        if let info, info.package != e.package { return nil }
+        return E.Candidate(r, code: info?.versionCode, signature: info?.signature)
+    }
+
+    func inspect(_ url: URL) async -> ApkInspect.Info? {
+        if let i = infoCache[url.absoluteString] { return i }
+        guard let i = try? await ApkInspect.inspect(ApkInspect.HTTPReader(url)) else { return nil }
+        infoCache[url.absoluteString] = i
+        let file = BackupFolders.cache.appendingPathComponent("fonti-emulatori/apk-info.json")
+        if let d = try? JSONEncoder().encode(infoCache) { try? d.write(to: file, options: .atomic) }
+        return i
+    }
+
+    private func rank(_ it: Item) -> Int {
+        if it.preferredUpdate != nil { return 0 }
+        switch it.state {
+        case .working, .done: return 0
+        case .ready(let v): return v.otherSource != nil ? 1 : 2
+        case .failed: return 1
+        case .checking: return 3
+        case .unavailable: return 4
+        }
+    }
+
+    /// versionName, versionCode, data di aggiornamento e firme di tutti i pacchetti del catalogo (un solo comando).
+    private func installedInfo(_ c: ADBClient) async -> [String: E.Installed] {
+        let pkgs = E.catalog.map(\.package).filter(AndroidShell.isValidPackage).joined(separator: " ")
         let script = """
-        for p in \(pkgs); do v=$(dumpsys package $p 2>/dev/null | grep -m1 versionName= | cut -d= -f2); [ -n "$v" ] && echo "$p|$v"; done; exit 0
+        for p in \(pkgs); do d=$(dumpsys package $p 2>/dev/null | grep -E 'versionName=|versionCode=|lastUpdateTime=|signatures=PackageSignatures' | head -5); [ -n "$d" ] && { echo "@@$p"; echo "$d"; }; done; exit 0
         """
         guard let out = try? await c.background({ try $0.run(script) }) else { return [:] }
-        var r: [String: String] = [:]
-        for line in out.split(separator: "\n") {
-            let p = line.split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            if p.count == 2, !p[1].isEmpty { r[p[0]] = p[1] }
+        return Self.parseInstalled(out)
+    }
+
+    nonisolated static func parseInstalled(_ out: String) -> [String: E.Installed] {
+        let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd HH:mm:ss"; df.locale = Locale(identifier: "en_US_POSIX")
+        var r: [String: E.Installed] = [:]
+        var cur = ""
+        for raw in out.split(separator: "\n") {
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            if l.hasPrefix("@@") { cur = String(l.dropFirst(2)); continue }
+            guard !cur.isEmpty else { continue }
+            var v = r[cur] ?? E.Installed(version: "")
+            if l.hasPrefix("versionName=") { v.version = String(l.dropFirst(12)) }
+            else if l.hasPrefix("versionCode=") { v.code = Int(l.dropFirst(12).prefix { $0.isNumber }) }
+            else if l.hasPrefix("lastUpdateTime=") { v.updated = df.date(from: String(l.dropFirst(15))) }
+            else if l.contains("signatures=PackageSignatures") { v.signatures = ApkInspect.installedSignatures(l) }
+            r[cur] = v
         }
-        return r
+        return r.filter { !$0.value.version.isEmpty || $0.value.code != nil }
     }
 
     private func set(_ id: String, _ s: State) {
         if let i = items.firstIndex(where: { $0.id == id }) { items[i].state = s }
     }
 
-    /// Scarica e installa l'ultima versione stabile. L'emulatore, se aperto, viene chiuso da Android.
-    func update(_ id: String, client c: ADBClient) async {
-        guard let it = items.first(where: { $0.id == id }), case .update(let rel) = it.state else { return }
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.senzanomenero.cartuccia/apk", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let local = dir.appendingPathComponent("\(id)-\(UUID().uuidString.prefix(6)).apk")
-        defer { try? FileManager.default.removeItem(at: local) }
+    // MARK: aggiornamento e installazione
 
-        // 1. Scarica sul Mac
-        set(id, .working(L("Scarico…"), 0))
-        do {
-            try await APKDownload.run(rel.apk, to: local) { f in Task { @MainActor in self.set(id, .working(L("Scarico…"), f)) } }
-        } catch {
-            set(id, .failed(L("Scaricamento non riuscito"))); return
-        }
-        // Controllo minimo: un APK è un archivio zip di almeno 1 MB
-        let head = (try? FileHandle(forReadingFrom: local).read(upToCount: 2)) ?? Data()
-        let size = (try? FileManager.default.attributesOfItem(atPath: local.path)[.size] as? Int64) ?? 0
-        guard head == Data([0x50, 0x4B]), size > 1_000_000 else {
-            set(id, .failed(L("Il file scaricato non è un'app Android"))); return
-        }
-
-        // 2. Copia sul Thor e installa
-        let remote = "/data/local/tmp/cartuccia-update.apk"
-        set(id, .working(L("Copio sul Thor…"), 0))
-        do {
-            try await c.background { cl in
-                try cl.push(local, to: remote, existing: .replace) { done, total in
-                    let f = total > 0 ? Double(done) / Double(total) : 0
-                    Task { @MainActor in EmulatorUpdater.shared.set(id, .working(L("Copio sul Thor…"), f)) }
-                    return true
-                }
-            }
-        } catch {
-            set(id, .failed(L("Copia sul Thor non riuscita"))); return
-        }
-        set(id, .working(L("Installo…"), nil))
-        let out = (try? await c.background { cl in
-            let r = try cl.shell("pm install -r \(remote); rm -f \(remote)", timeout: 600)
-            return r.output
-        }) ?? "Failure [\(L("nessuna risposta"))]"
-        let res = EmulatorUpdates.installMessage(out)
-        if res.ok {
-            if let i = items.firstIndex(where: { $0.id == id }) {
-                items[i].installed = (await installedVersions(c))[id] ?? rel.version
-                items[i].state = .done(L("Aggiornato a \(rel.version)"))
-            }
+    /// Aggiorna all'APK indicato (Stabile o Beta). L'emulatore, se aperto, viene chiuso da Android.
+    func update(_ id: String, release rel: E.Release? = nil, client c: ADBClient) async {
+        guard let it = item(id), let rel = rel ?? it.preferredUpdate else { return }
+        let ok = await deliver(it.entry, rel, installed: it.installed, report: { self.set(id, $0) }, client: c)
+        if ok, let i = items.firstIndex(where: { $0.id == id }) {
+            if let fresh = (await installedInfo(c))[id] { items[i].installed = fresh }
+            items[i].state = .done(L("Aggiornato a \(rel.version)"))
             ThorStatus.shared.objectWillChange.send()
-        } else {
-            set(id, .failed(res.message))
         }
     }
 
     func updateAll(client c: ADBClient) async {
         for it in updatable { await update(it.id, client: c) }
+    }
+
+    /// Versione da installare per un emulatore del catalogo: la Stabile, o la Beta se è l'unica pubblicata.
+    func releaseToInstall(_ e: E.Entry) async -> E.Release? {
+        guard e.hasDirectAPK, let r = try? await releases(e) else { return nil }
+        return r.stable ?? r.beta
+    }
+
+    /// Installa un emulatore del catalogo (dopo la conferma dell'utente).
+    func install(_ e: E.Entry, release rel: E.Release, client c: ADBClient) async -> Bool {
+        let ok = await deliver(e, rel, installed: nil, report: { self.installing[e.package] = $0 }, client: c)
+        if ok { installing[e.package] = .done(L("Installato: \(rel.version)")) }
+        return ok
+    }
+
+    /// Scarica, controlla (zip, dimensione, pacchetto, firma), copia di sicurezza se aggiorna, `pm install -r`.
+    private func deliver(_ e: E.Entry, _ rel: E.Release, installed: E.Installed?,
+                         report: @escaping @MainActor (State) -> Void, client c: ADBClient) async -> Bool {
+        let id = e.package
+        let dir = BackupFolders.cache.appendingPathComponent("apk", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let local = dir.appendingPathComponent("\(id)-\(UUID().uuidString.prefix(6)).apk")
+        defer { try? FileManager.default.removeItem(at: local) }
+
+        // 1. Scarica sul Mac
+        report(.working(L("Scarico…"), 0))
+        do {
+            try await APKDownload.run(rel.apk, to: local) { f in Task { @MainActor in report(.working(L("Scarico…"), f)) } }
+        } catch {
+            report(.failed(L("Scaricamento non riuscito"))); return false
+        }
+        // 2. Controlli: un APK è uno zip di almeno 1 MB, con il pacchetto atteso e (se aggiorna) la stessa firma
+        let head = (try? FileHandle(forReadingFrom: local).read(upToCount: 2)) ?? Data()
+        let size = (try? FileManager.default.attributesOfItem(atPath: local.path)[.size] as? Int64) ?? 0
+        guard head == Data([0x50, 0x4B]), size > 1_000_000 else {
+            report(.failed(L("Il file scaricato non è un'app Android"))); return false
+        }
+        if let rs = rel.size, rs > 0, rs != size {
+            report(.failed(L("Il file scaricato è incompleto"))); return false
+        }
+        let info = try? await ApkInspect.inspect(ApkInspect.FileReader(local))
+        guard let info, info.package == id else {
+            report(.failed(L("Il file scaricato è un'altra app: niente è stato installato"))); return false
+        }
+        if let inst = installed, let sig = info.signature, !inst.signatures.isEmpty, !inst.signatures.contains(sig) {
+            report(.failed(L("Da un'altra fonte: per passare a questa va prima disinstallata (i dati si perdono)"))); return false
+        }
+
+        // 3. Copia di sicurezza della versione installata (sul Mac, Backup APK): se non riesce non si aggiorna
+        if installed != nil, ApkManager.wanted(ApkManager.beforeUpdateKey) {
+            report(.working(L("Copia di sicurezza…"), nil))
+            guard await ApkManager.shared.backup(id, name: e.name, client: c) else {
+                report(.failed(L("Copia di sicurezza non riuscita: aggiornamento fermato"))); return false
+            }
+        }
+
+        // 4. Copia sul Thor e installa (mai -d)
+        let remote = "/data/local/tmp/cartuccia-update.apk"
+        report(.working(L("Copio sul Thor…"), 0))
+        do {
+            try await c.background { cl in
+                try cl.push(local, to: remote, existing: .replace) { done, total in
+                    let f = total > 0 ? Double(done) / Double(total) : 0
+                    Task { @MainActor in report(.working(L("Copio sul Thor…"), f)) }
+                    return true
+                }
+            }
+        } catch {
+            report(.failed(L("Copia sul Thor non riuscita"))); return false
+        }
+        report(.working(L("Installo…"), nil))
+        let out = (try? await c.background { cl in
+            let r = try cl.shell("pm install -r \(remote); rm -f \(remote)", timeout: 600)
+            return r.output
+        }) ?? "Failure [\(L("nessuna risposta"))]"
+        let res = E.installMessage(out)
+        if !res.ok { report(.failed(res.message)) }
+        return res.ok
     }
 }
 
@@ -242,8 +342,7 @@ final class DriverCheck: ObservableObject {
         working = true
         defer { working = false }
         do {
-            let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("com.senzanomenero.cartuccia/driver", isDirectory: true)
+            let dir = BackupFolders.cache.appendingPathComponent("driver", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let local = dir.appendingPathComponent(name)
             let (tmp, resp) = try await URLSession.shared.download(from: url)

@@ -31,7 +31,7 @@ struct AboutView: View {
                        eyes: scheme == .dark ? Color(hex: 0x111113) : Color(hex: 0xF5F4EF))
                     .frame(width: 60, height: 60).padding(-8)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Sviluppata da").font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: AuthorWordmark.credit).font(.caption).foregroundStyle(.secondary)
                     AuthorWordmark(size: 15)
                 }
                 Spacer(minLength: 8)

@@ -75,8 +75,60 @@ final class NewGameArt: ObservableObject {
     }
 
     /// `games`: (cartella console, nome del file sul Thor, percorso completo).
+    /// Le ROM con immagini scelte a mano prima dell'invio (card della patch) non passano dalle grafiche automatiche:
+    /// arrivano sul Thor le immagini scelte, senza mai sostituire quelle che ci sono già.
     func prepare(_ games: [(system: String, file: String, path: String)], serial: String) {
-        flow.add(games.map { .init(system: $0.system, romBase: ($0.file as NSString).deletingPathExtension, path: $0.path, serial: serial) })
+        var rest: [(system: String, file: String, path: String)] = []
+        for g in games {
+            if pinnedDone.contains(g.path) { continue }      // stessa ROM vista sia dallo Smistamento sia dalla coda
+            if let p = pinned[g.file.lowercased()] {
+                pinned = pinned.filter { $0.value != p }        // anche l'altra forma del nome
+                pinnedDone.insert(g.path)
+                Task { await writePinned(p, to: g, serial: serial) }
+            } else { rest.append(g) }
+        }
+        flow.add(rest.map { .init(system: $0.system, romBase: ($0.file as NSString).deletingPathExtension, path: $0.path, serial: serial) })
+    }
+
+    // MARK: immagini scelte prima dell'invio
+
+    /// Nome del file in arrivo (minuscolo) → sistema e nome con cui le immagini scelte sono salvate in Cartuccia.
+    private struct Pinned: Equatable { let system: String, romBase: String }
+    private var pinned: [String: Pinned] = [:]
+    /// Percorsi sul Thor già sistemati così.
+    private var pinnedDone: Set<String> = []
+
+    /// La ROM `fileName` sta per andare nello Smistamento con immagini scelte a mano (salvate per `system`/`romBase`).
+    /// Senza nessuna scelta non serve: valgono le grafiche automatiche.
+    func pin(fileName: String, system: String, romBase: String) {
+        let store = GameArtStore.shared
+        guard ArtRole.allCases.contains(where: { store.choice(system: system, romBase: romBase, role: $0) != nil }) else { return }
+        let p = Pinned(system: system, romBase: romBase)
+        pinned[fileName.lowercased()] = p
+        // lo Smistamento può dare al file il nome pulito: vale anche quello
+        let ext = (fileName as NSString).pathExtension
+        let clean = CleanName(fileName).title
+        if !clean.isEmpty { pinned[(ext.isEmpty ? clean : clean + "." + ext).lowercased()] = p }
+    }
+
+    func isPinned(fileName: String) -> Bool { pinned[fileName.lowercased()] != nil }
+
+    /// Scelte copiate sotto la cartella e il nome veri sul Thor, poi scritte nel frontend con `replace` falso.
+    private func writePinned(_ p: Pinned, to g: (system: String, file: String, path: String),
+                             serial: String) async {
+        let store = GameArtStore.shared
+        let base = (g.file as NSString).deletingPathExtension
+        let client = ADBClient(serial: serial)
+        var wrote = 0
+        for role in ArtRole.allCases {
+            guard let src = store.choice(system: p.system, romBase: p.romBase, role: role) else { continue }
+            if p.system != g.system || p.romBase != base { store.setChoice(src, system: g.system, romBase: base, role: role) }
+            guard let img = await store.image(for: src, system: g.system, maxSize: role == .hero ? 2400 : 1024) else { continue }
+            if (try? await CocoonSync.shared.applyAuto(img, role: role, system: g.system, romBase: base,
+                                                         client: client, replace: false)) == true { wrote += 1 }
+        }
+        DiagnosticLog.shared.info("art", "patched ROM: \(wrote) chosen images written")
+        if wrote > 0 { await store.scan(client: client) }
     }
 
     /// È già l'immagine che il frontend usa per quel ruolo: riscriverla non serve.
@@ -363,9 +415,8 @@ struct NewGameArtToggle: View {
             }
             .contentShape(Rectangle())
         }
-        .toggleStyle(.switch)
+        .toggleStyle(.cartucciaSwitch)
         .controlSize(.small)
-        .tint(Color.cartuccia)
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .fill(automatic ? Color.cartuccia.opacity(0.14) : Color.primary.opacity(0.05)))

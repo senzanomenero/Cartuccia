@@ -291,6 +291,8 @@ final class DeviceManager: ObservableObject {
         let before = connectedDevice?.serial
         defer {
             let after = connectedDevice?.serial
+            // conchiglia: impostazione rimasta da una sessione di «Gioca sul Mac» chiusa male
+            if let after, before != after { ThorLid.restorePending(serial: after) }
             if Date().timeIntervalSince(launchedAt) > 8, before != after {
                 SplashSound.play(after != nil ? "thor-on" : "thor-off", volume: 0.3, setting: "toolSounds")
             }
@@ -304,6 +306,7 @@ final class DeviceManager: ObservableObject {
             ?? devices.first
         if Date() < graceUntil, chosen?.isReady != true, connectedDevice != nil { return }
         guard let d = chosen else {
+            if connectedDevice != nil { DiagnosticLog.shared.info("adb", "Thor disconnected") }
             status = .noDevice
             volumes = []
             loadedSerial = nil
@@ -311,6 +314,10 @@ final class DeviceManager: ObservableObject {
         }
         switch d.state {
         case .device:
+            if connectedDevice?.serial != d.serial {
+                DiagnosticLog.shared.addSecret(d.serial)
+                DiagnosticLog.shared.info("adb", "Thor connected (\(d.isWireless ? "Wi-Fi" : "USB"))")
+            }
             status = .connected(d)
             if loadedSerial != d.serial { Task { await refresh() } }
         case .unauthorized, .authorizing:
@@ -361,11 +368,15 @@ final class DeviceManager: ObservableObject {
                 GameArtStore.shared.restoreScanSnapshot(serial: c.serial)
                 Task {
                     await ConsoleLibrary.shared.load(client: c, root: root)
+                    // emulatori installati e registro di Cocoon: «Avvia con ›» pronto al primo tasto destro
+                    Task { await GameLauncher.shared.load(c, force: true) }
                     await GameArtStore.shared.scan(client: c)
                     await CocoonSync.shared.checkBoot(client: c)
                     // Pulizia: scansione SOLO in lettura, una volta per collegamento (la scheda mostra cosa si può liberare).
                     await CleanupModel.shared.autoScan(client: c, root: root)
                     await SavesModel.shared.autoScan(client: c, root: root)
+                    // storico dei salvataggi: una copia al giorno, solo lettura sul Thor
+                    await SaveBackupModel.shared.autoBackupIfDue(serial: c.serial, romRoot: root)
                 }
             }
             androidVersion = result.1
@@ -374,6 +385,7 @@ final class DeviceManager: ObservableObject {
             await EdenContent.shared.refresh(c)       // cartelle di update e DLC che Eden legge
         } catch {
             status = .serverError((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            DiagnosticLog.shared.error("adb", "reading storage: \(error)")
         }
     }
 

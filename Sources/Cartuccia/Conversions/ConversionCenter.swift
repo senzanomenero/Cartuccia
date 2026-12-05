@@ -39,10 +39,9 @@ final class ConversionCenter: ObservableObject {
     func toolPath(_ name: String) -> String? {
         guard let t = config.tool(name) else { return nil }
         // quelli inclusi nell'app vengono prima di tutto (7zz, vedi Scripts/fetch_tools.sh)
-        if let included = Bundle.main.resourceURL?.appendingPathComponent("bin").path {
-            for exe in t.executables where FileManager.default.isExecutableFile(atPath: included + "/" + exe) {
-                return included + "/" + exe
-            }
+        if let included = BundledTools.resolve(t.executables, bundleBin: BundledTools.bundleBinDirectory, systemDirs: [],
+                                               isExecutable: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            return included
         }
         var dirs = [ToolInstaller.nszEnvironment.appendingPathComponent("bin").path] + t.extraPaths + ConversionConfig.searchPaths
         if let extra = settings.extraToolPath, !extra.isEmpty { dirs.insert(extra, at: 0) }
@@ -111,8 +110,7 @@ final class ConversionCenter: ObservableObject {
     // MARK: cartella temporanea
 
     static var workRoot: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("com.senzanomenero.cartuccia/conversioni", isDirectory: true)
+        BackupFolders.cache.appendingPathComponent("conversioni", isDirectory: true)
     }
 
     static func freeSpace(at url: URL) -> Int64 {

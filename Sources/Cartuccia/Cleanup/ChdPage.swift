@@ -256,7 +256,7 @@ struct ChdPage: View {
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.06)))
             }
-            if model.phase == .done && !model.converted.isEmpty && !chdHintOff { cocoonBox }
+            if model.phase == .done && !model.converted.isEmpty && !chdHintOff && device.hasCocoon { cocoonBox }
             if model.phase == .running { runningBox }
             ScrollView {
                 if model.games.isEmpty {
@@ -418,7 +418,9 @@ struct ChdPage: View {
             }
             Text("Sul Mac servono \(fmtSize(model.neededNow)) liberi (ne hai \(fmtSize(model.free))). Ogni ISO si elimina dal Thor SOLO dopo che il CHD è verificato e copiato identico.")
                 .font(.caption).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true)
-            Text("In Cocoon il gioco ricompare come nuovo (Cocoon ricorda i giochi per nome del file): le immagini fatte a mano vengono copiate in ES-DE con lo stesso nome; il tempo di gioco di Cocoon per quel gioco riparte. Salvataggi, memory card e stati degli emulatori non cambiano.")
+            (device.hasCocoon
+                ? Text("In Cocoon il gioco ricompare come nuovo (Cocoon ricorda i giochi per nome del file): le immagini fatte a mano vengono copiate in ES-DE con lo stesso nome; il tempo di gioco di Cocoon per quel gioco riparte. Salvataggi, memory card e stati degli emulatori non cambiano.")
+                : Text("Salvataggi, memory card e stati degli emulatori non cambiano."))
                 .font(.caption).foregroundStyle(Color(hex: 0xFFD27A)).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Torna indietro") { withAnimation { model.phase = .list } }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.85))

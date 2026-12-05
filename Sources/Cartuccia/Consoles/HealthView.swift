@@ -36,6 +36,30 @@ final class HealthModel: ObservableObject {
     @Published private(set) var biosNeeded: [String] = []
     /// BIOS trovati sul Thor nell'ultimo controllo (per la scheda BIOS della panoramica).
     @Published private(set) var biosScan: BIOSView.Scan?
+
+    /// Esito del controllo BIOS (console con giochi): aggiorna lo stato e dà la voce da sistemare, se serve.
+    func applyBIOS(_ scan: BIOSView.Scan) -> Issue? {
+        let lib = ConsoleLibrary.shared
+        let have = Set(lib.nonEmpty.map { $0.system })
+        let needed = BIOSCatalog.consoles.filter { have.contains($0.id) && $0.need == .required }
+        let bad = needed.filter { ConsoleBIOSRow(console: $0, scan: scan).lines.contains { $0.mark == .bad } }
+        biosScan = scan
+        biosNeeded = needed.map { lib.folder(named: $0.id)?.displayName ?? $0.id }
+        biosMissing = bad.map { lib.folder(named: $0.id)?.displayName ?? $0.id }
+        guard !bad.isEmpty else { return nil }
+        return Issue(id: "bios", icon: "memorychip", title: L("BIOS mancanti o non riconosciuti"),
+                     explanation: L("Queste console hanno giochi ma l'emulatore non trova un BIOS valido. Cartuccia non scarica né fornisce BIOS: puoi copiare sul Thor quelli che hai sul Mac."),
+                     lines: bad.map { "\(lib.folder(named: $0.id)?.displayName ?? $0.id) · \($0.emulator)" },
+                     actionTitle: nil, action: .openBIOS)
+    }
+
+    /// Solo il controllo BIOS (dopo una copia dal Mac), senza rifare tutta la Salute.
+    func refreshBIOS(client c: ADBClient) async {
+        guard let scan = try? await BIOSView.scanThor(c) else { return }
+        let issue = applyBIOS(scan)
+        issues.removeAll { $0.id == "bios" }
+        if let issue { issues.append(issue) }
+    }
     @Published private(set) var running = false
     @Published private(set) var step = ""
     @Published private(set) var lastRun: Date?
@@ -116,20 +140,7 @@ final class HealthModel: ObservableObject {
 
         // 3. BIOS mancanti o sbagliati per le console che hanno giochi
         step = "BIOS…"
-        if let scan = try? await BIOSView.scanThor(c) {
-            let have = Set(lib.nonEmpty.map { $0.system })
-            let needed = BIOSCatalog.consoles.filter { have.contains($0.id) && $0.need == .required }
-            let bad = needed.filter { ConsoleBIOSRow(console: $0, scan: scan).lines.contains { $0.mark == .bad } }
-            biosScan = scan
-            biosNeeded = needed.map { lib.folder(named: $0.id)?.displayName ?? $0.id }
-            biosMissing = bad.map { lib.folder(named: $0.id)?.displayName ?? $0.id }
-            if !bad.isEmpty {
-                out.append(Issue(id: "bios", icon: "memorychip", title: L("BIOS mancanti o non riconosciuti"),
-                                 explanation: L("Queste console hanno giochi ma l'emulatore non trova un BIOS valido. Cartuccia non scarica né fornisce BIOS."),
-                                 lines: bad.map { "\(lib.folder(named: $0.id)?.displayName ?? $0.id) · \($0.emulator)" },
-                                 actionTitle: L("Apri Controllo BIOS"), action: .openBIOS))
-            }
-        }
+        if let scan = try? await BIOSView.scanThor(c), let issue = applyBIOS(scan) { out.append(issue) }
 
         // 4. File vuoti
         let empty = LibraryHealth.emptyFiles(files)
@@ -326,7 +337,9 @@ struct HealthView: View {
             Button("Sposta") { if let m = confirmMove { move(m.0, to: m.1) }; confirmMove = nil }
             Button("Annulla", role: .cancel) { confirmMove = nil }
         } message: {
-            Text("Fallo solo se sono già installati in Eden: dopo lo spostamento Cocoon non li mostrerà più tra i giochi. I file restano sul Thor, nella cartella ROM → «\(confirmMove?.1 ?? "")».")
+            device.hasCocoon
+                ? Text("Fallo solo se sono già installati in Eden: dopo lo spostamento Cocoon non li mostrerà più tra i giochi. I file restano sul Thor, nella cartella ROM → «\(confirmMove?.1 ?? "")».")
+                : Text("Fallo solo se sono già installati in Eden. I file restano sul Thor, nella cartella ROM → «\(confirmMove?.1 ?? "")».")
         }
         .alert("Nuova cartella nella cartella ROM", isPresented: Binding(
             get: { newFolderItems != nil }, set: { if !$0 { newFolderItems = nil } })) {

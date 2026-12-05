@@ -10,7 +10,7 @@ struct TransferListView: View {
                 Text("Trasferimenti").font(.headline)
                 Spacer()
                 Toggle("Verifica impronta", isOn: $verifyHash)
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.cartucciaCheckbox)
                     .font(.callout)
                     .help("Dopo ogni file la dimensione viene sempre controllata. Con questa opzione Cartuccia confronta anche l'impronta SHA-1 di originale e copia: più sicuro, ma più lento.")
                 Button("Pulisci completati") { queue.clearFinished() }
@@ -70,6 +70,12 @@ struct TransferRow: View {
 
     @ViewBuilder var controls: some View {
         HStack(spacing: 4) {
+            if job.kind == .apkInstall {
+                // installazione: si annulla solo mentre copia i file sul Thor; niente pausa né «Riprova»
+                if job.state == .running || job.state == .preparing {
+                    Button { queue.cancel(job) } label: { Image(systemName: "xmark.circle") }.iconHelp(L("Annulla"))
+                }
+            } else {
             switch job.state {
             case .running:
                 Button { queue.pause(job) } label: { Image(systemName: "pause.circle") }.iconHelp(L("Pausa"))
@@ -85,6 +91,7 @@ struct TransferRow: View {
             case .done:
                 EmptyView()
             }
+            }
         }
         .buttonStyle(.borderless)
         .font(.title3)
@@ -96,6 +103,7 @@ struct TransferRow: View {
         case .thorConvert: return "arrow.triangle.2.circlepath.circle"
         case .download: return "arrow.up.to.line.circle"
         case .deviceMove: return "arrow.right.circle"
+        case .apkInstall: return "shippingbox.circle"
         default: return "doc.on.doc"
         }
     }
@@ -112,7 +120,7 @@ struct TransferRow: View {
     var detail: String {
         switch job.state {
         case .queued: return L("In attesa…")
-        case .preparing: return L("Preparo l'elenco dei file…")
+        case .preparing: return job.kind == .apkInstall && !job.currentName.isEmpty ? job.currentName : L("Preparo l'elenco dei file…")
         case .running, .paused:
             var parts: [String] = []
             if job.bytesTotal > 0 { parts.append(L("\(fmtSize(job.bytesDone)) di \(fmtSize(job.bytesTotal))")) }
@@ -125,6 +133,8 @@ struct TransferRow: View {
             }
             let line = parts.joined(separator: " · ")
             return job.currentName.isEmpty ? line : "\(job.currentName)\n\(line)"
+        case .done where job.kind == .apkInstall:
+            return L("Installata sul Thor") + (job.bytesTotal > 0 ? " · \(fmtSize(job.bytesTotal))" : "")
         case .done:
             var s = L("Completato")
             if job.bytesTotal > 0 { s += " · \(fmtSize(job.bytesTotal))" }
@@ -133,6 +143,8 @@ struct TransferRow: View {
             }
             if job.skipped > 0 { s += L(" · \(job.skipped) già presenti, saltati") }
             return s
+        case .cancelled where job.kind == .apkInstall:
+            return L("Annullata: sul Thor non è cambiato nulla")
         case .cancelled:
             return L("Annullato · \(job.stepsDone) di \(job.stepsTotal) completati")
         case .failed(let msg):

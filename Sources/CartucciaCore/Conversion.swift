@@ -121,6 +121,14 @@ public struct ConversionConfig: Codable, Sendable {
                            arguments: ["convert", "-i", "{input}", "-o", "{output}", "-f", "rvz",
                                        "-c", "zstd", "-l", "5", "-b", "131072"],
                            when: .optional, note: L("Formato nativo di Dolphin."), sizeFactor: 0.7),
+            // Giochi a cartuccia compressi in .zip (facoltativo, per console): solo se la cartella accetta .zip
+            // (systeminfo.txt), altrimenti Cocoon/ES-DE non vedrebbero il gioco. Un file per archivio.
+            ConversionRule(id: "cart-zip", name: L("Cartucce → ZIP"), systems: ConversionConfig.cartridgeSystems,
+                           inputs: ConversionConfig.cartridgeExtensions, output: "zip", tool: "7zz",
+                           arguments: ["a", "-tzip", "-mx=9", "-y", "{output}", "{input}"],
+                           verify: ["t", "{output}"], when: .optional,
+                           note: L("Meno spazio: RetroArch e quasi tutti gli emulatori leggono i giochi a cartuccia dentro uno zip."),
+                           sizeFactor: 0.6),
             // Archivi: si estraggono SEMPRE, tranne per le console arcade (vedi planner);
             // sul Thor arriva la ROM, non lo zip (non tutti gli emulatori Android leggono gli archivi).
             ConversionRule(id: "extract-archives", name: L("Estrai archivi (zip, 7z, RAR)"), systems: ["*"], inputs: ["zip", "7z", "rar"],
@@ -138,6 +146,18 @@ public struct ConversionConfig: Codable, Sendable {
                            extraPaths: ["/Applications/Dolphin.app/Contents/MacOS"]),
             ConversionTool(name: "7zz", executables: ["7zz", "7z"], install: "brew install sevenzip"),
         ])
+}
+
+extension ConversionConfig {
+    /// Console a cartuccia (id ES-DE) per la compressione in .zip.
+    /// GBA e DS esclusi (anche da regole salvate prima): melonDS standalone e PokeDaisy non leggono i giochi dentro uno zip.
+    public static let cartZipExcluded: Set<String> = ["gba", "nds"]
+    public static let cartridgeSystems = ["gb", "gbc", "nes", "famicom", "snes", "sfc", "n64", "megadrive", "genesis",
+                                          "mastersystem", "gamegear", "sega32x", "pcengine", "tg16", "atari2600", "atari7800",
+                                          "atarilynx", "ngp", "ngpc", "wonderswan", "wonderswancolor", "virtualboy", "pokemini", "sg-1000"]
+    /// Estensioni delle ROM a cartuccia (mai .bin/.iso: possono essere dischi).
+    public static let cartridgeExtensions = ["gb", "gbc", "nes", "fds", "sfc", "smc", "n64", "z64", "v64", "md", "gen", "smd",
+                                             "sms", "gg", "32x", "pce", "a26", "a78", "lnx", "ngp", "ngc", "ws", "wsc", "vb", "min", "sg"]
 }
 
 /// Preferenze dell'utente sulle conversioni.
@@ -195,15 +215,21 @@ public enum ConversionPlanner {
         guard !folder.isEmpty else { return nil }
         // Arcade: gli zip/7z vanno lasciati come sono (MAME/FBNeo li vogliono compressi).
         let arcade: Set<String> = ["arcade", "mame", "fbneo", "fba", "neogeo", "cps1", "cps2", "cps3", "naomi", "atomiswave"]
+        let sup = Set(supported.map { $0.lowercased() })
+        // ZIP delle cartucce acceso per questa cartella: gli zip che arrivano restano zip (non si estraggono).
+        let zipExcluded = ConversionConfig.cartZipExcluded.contains(folder.lowercased())
+        if e == "zip", sup.contains("zip"), !zipExcluded, let z = config.rules.first(where: { $0.id == "cart-zip" }),
+           z.applies(toSystem: folder), settings.isEnabled(z, folder: folder) { return nil }
         for rule in config.rules where rule.inputs.contains(e) && rule.applies(toSystem: folder) {
             if rule.output.isEmpty && arcade.contains(folder.lowercased()) { continue }
+            // .zip solo dove la cartella lo accetta: altrimenti il gioco sparirebbe dal frontend
+            if rule.id == "cart-zip" && (!sup.contains("zip") || zipExcluded) { continue }
             // Estrazione degli archivi: sempre (fuori dagli arcade), anche se l'elenco della cartella cita zip/7z.
             if rule.output.isEmpty {
                 return ConversionChoice(rule: rule, necessary: true, enabled: settings.isEnabled(rule, folder: folder))
             }
             switch rule.when {
             case .unsupported:
-                let sup = Set(supported.map { $0.lowercased() })
                 // Se non conosciamo i formati supportati non deduciamo nulla: niente conversione automatica.
                 guard !sup.isEmpty, !sup.contains(e) else { continue }
                 return ConversionChoice(rule: rule, necessary: true, enabled: settings.isEnabled(rule, folder: folder))

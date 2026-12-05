@@ -92,11 +92,19 @@ public enum Thumbnails {
         let wantWords = Set(want.split(separator: " "))
         let wantTags = tags(base)
         guard !wantWords.isEmpty else { return [] }
+        // chiave di confronto (regioni, traduzioni, abbreviazioni, numeri romani…). Le hack note (Radical Red, Unbound…)
+        // si abbinano SOLO al loro nome: mai alla copertina del gioco di partenza né per parole in comune (meglio vuoto,
+        // così l'utente mette la sua immagine dal Mac).
+        let wantName = MatchName(base)
+        let wantCompact = wantName.compact
+        let isHack = wantName.isHack
         var scored: [(String, Double)] = []
         for name in available {
             let c = core(name)
             var score: Double
             if c == want { score = 100 }
+            else if !wantCompact.isEmpty, MatchName.compactKey(name) == wantCompact { score = 95 }
+            else if isHack { continue }
             else {
                 let words = Set(c.split(separator: " "))
                 let inter = Double(wantWords.intersection(words).count)

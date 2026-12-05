@@ -1,4 +1,6 @@
 import Foundation
+import CryptoKit
+import ADBKit
 
 /// Controllo BIOS: quali file servono per console e se quelli che l'utente ha già sono quelli giusti.
 /// Cartuccia non scarica né fornisce BIOS: confronta solo nomi, dimensioni e MD5 dei file presenti.
@@ -37,7 +39,7 @@ public enum BIOSCatalog {
     static func k(_ m: String, _ l: String) -> Known { Known(md5: m, label: l) }
 
     public static let consoles: [Console] = [
-        Console(id: "gba", emulator: L("RetroArch (mGBA) / PokeLock"), need: .optional, location: .retroarchSystem,
+        Console(id: "gba", emulator: L("RetroArch (mGBA) / PokeDaisy"), need: .optional, location: .retroarchSystem,
                 items: [Item(names: ["gba_bios.bin"], size: 16384, known: [k("a860e8c0b6d573d191e4ec7db1b1e4f6", "GBA")], note: "")],
                 note: L("Facoltativo: senza, mGBA usa un BIOS sostitutivo (la schermata di avvio GBA non compare).")),
         Console(id: "gb", emulator: L("RetroArch"), need: .optional, location: .retroarchSystem,
@@ -132,5 +134,135 @@ public enum BIOSCatalog {
             }
         }
         return nil
+    }
+}
+
+// MARK: - Raggruppamento per emulatore e copia dal Mac
+
+extension BIOSCatalog.Console {
+    /// Emulatore che legge i BIOS (per raggrupparli): conta DOVE li cerca, non il nome della console.
+    public var family: String {
+        switch location {
+        case .retroarchSystem: return "RetroArch"
+        case .anyBIN4MB: return "NetherSX2"
+        case .eden: return "Eden"
+        case .folder, .nothing: return emulator
+        }
+    }
+}
+
+extension BIOSCatalog {
+    public static let ps2Folder = "/sdcard/Android/data/xyz.aethersx2.android/files/bios"
+
+    /// Console raggruppate per emulatore, nell'ordine in cui compaiono.
+    public static func groupedByEmulator(_ list: [Console]) -> [(emulator: String, consoles: [Console])] {
+        var order: [String] = [], groups: [String: [Console]] = [:]
+        for c in list {
+            if groups[c.family] == nil { order.append(c.family) }
+            groups[c.family, default: []].append(c)
+        }
+        return order.map { ($0, groups[$0]!) }
+    }
+
+    /// Dove va un BIOS scelto sul Mac.
+    public struct CopyTarget: Sendable, Equatable {
+        public let console: String
+        /// Versione riconosciuta («Europa (SCPH-5502)») o nil se riconosciuto solo dal nome.
+        public let label: String?
+        public let remote: String
+    }
+
+    public enum CopyDecision: Sendable, Equatable {
+        case copy(CopyTarget)
+        /// Lo stesso file (stessa impronta) è già al suo posto.
+        case alreadyThere(CopyTarget)
+        /// Al suo posto c'è un file DIVERSO: si sostituisce solo con conferma.
+        case replace(CopyTarget)
+        /// Non è un BIOS che Cartuccia conosce: non si copia.
+        case unknown
+    }
+
+    /// Riconosce il file: 1) impronta MD5 nota → nome che l'emulatore cerca (anche se il file sul Mac si chiama
+    /// diversamente), 2) stesso nome e dimensione giusta, 3) BIOS PS2 (.bin da 4 MB con «scph»/«ps2»/«bios» nel nome:
+    /// molte ROM Mega Drive sono .bin da 4 MB). Altrimenti nil.
+    public static func copyTarget(fileName: String, size: Int64, md5: String, systemDir: String,
+                                  ps2Dir: String = ps2Folder) -> CopyTarget? {
+        let m = md5.lowercased(), lname = fileName.lowercased()
+        for c in consoles {
+            for item in c.items {
+                if let k = item.known.first(where: { $0.md5 == m }) {
+                    return CopyTarget(console: c.id, label: k.label, remote: RemotePath.join(systemDir, item.names[0]))
+                }
+            }
+        }
+        for c in consoles {
+            guard case .retroarchSystem = c.location else { continue }
+            for item in c.items {
+                if let n = item.names.first(where: { ($0 as NSString).lastPathComponent == lname }), item.size == nil || item.size == size {
+                    return CopyTarget(console: c.id, label: nil, remote: RemotePath.join(systemDir, n))
+                }
+            }
+        }
+        if size == 4_194_304, lname.hasSuffix(".bin"), ["scph", "ps2", "bios"].contains(where: lname.contains) {
+            return CopyTarget(console: "ps2", label: nil, remote: RemotePath.join(ps2Dir, fileName))
+        }
+        return nil
+    }
+
+    /// Decisione finale guardando cosa c'è già sul Thor in quel percorso.
+    public static func decide(_ target: CopyTarget?, md5: String, existing: Found?) -> CopyDecision {
+        guard let t = target else { return .unknown }
+        guard let e = existing else { return .copy(t) }
+        if let em = e.md5?.lowercased(), em == md5.lowercased() { return .alreadyThere(t) }
+        return .replace(t)
+    }
+
+    /// MD5 di un file del Mac.
+    public static func md5(of url: URL) throws -> String {
+        let h = try FileHandle(forReadingFrom: url)
+        defer { try? h.close() }
+        var hasher = Insecure.MD5()
+        while let chunk = try h.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+// MARK: - Elenco completo per console (presenti + mancanti)
+
+extension BIOSCatalog {
+    /// Stato di UN file atteso, per l'elenco completo della Salute.
+    public enum ItemState: Sendable, Equatable {
+        case present(String)            // versione riconosciuta
+        case presentUnknown             // dimensione giusta, MD5 non in elenco
+        case foundAs(String)            // riconosciuto dall'MD5 ma con un altro nome
+        case wrongSize(Int64)
+        case missing(optional: Bool)
+        public var isPresent: Bool {
+            switch self { case .present, .presentUnknown: return true; default: return false }
+        }
+    }
+
+    public struct ItemReport: Sendable, Equatable, Identifiable {
+        public let name: String         // nome che l'emulatore cerca (primo dei nomi)
+        public let state: ItemState
+        public var id: String { name }
+    }
+
+    /// TUTTI i file attesi di una console (anche quelli già presenti), nell'ordine del catalogo.
+    /// `files`: percorso relativo minuscolo → file (come lo legge la scansione); `all`: ogni file trovato (per l'MD5).
+    public static func report(_ console: Console, files: [String: Found], all: [Found]) -> [ItemReport] {
+        console.items.map { item in
+            let r = evaluate(item, files: files)
+            let state: ItemState
+            switch r.status {
+            case .ok(let v): state = .present(v)
+            case .unknownVersion: state = .presentUnknown
+            case .wrongSize(let s): state = .wrongSize(s)
+            case .missing:
+                if let h = evaluateByHash(item, all: all), let f = h.file { state = .foundAs((f.path as NSString).lastPathComponent) }
+                else { state = .missing(optional: console.need != .required) }
+            }
+            return ItemReport(name: item.names[0], state: state)
+        }
     }
 }

@@ -6,7 +6,7 @@ enum AppInfo {
     static var name: String { L("Cartuccia") }
     static var subtitle: String { L("for Mac") }
     static let author = "senzanomenero"
-    static var tagline: String { L("Gestione ROM per Ayn Thor · ottimizzata per Cocoon") }
+    static var tagline: String { L("Gestione ROM per AYN Thor · ottimizzata per Cocoon") }
 }
 
 /// Avvio a tutta finestra (senza barre laterali né strumenti), sfondo e logo nei colori dell'icona scelta.
@@ -216,7 +216,7 @@ struct SplashView: View {
             VStack {
                 Spacer()
                 // la scritta della copertina Ko-fi, tenue
-                AuthorWordmark(size: 13, color: text.opacity(0.32), dot: Color(hex: 0x8A80D8).opacity(0.7))
+                AuthorWordmark(size: 13, color: text.opacity(0.32), dot: Color(hex: 0x8A80D8).opacity(0.7), credit: true)
                     .padding(.bottom, 14)
             }
             .opacity(textIn ? 1 : 0)

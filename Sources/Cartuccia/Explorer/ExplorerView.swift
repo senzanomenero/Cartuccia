@@ -48,7 +48,7 @@ struct ExplorerView: View {
                 guard !urls.isEmpty else { return }
                 // @Published avvisa PRIMA di cambiare il valore: si legge l'elenco al giro successivo.
                 DispatchQueue.main.async {
-                    let items = incoming.take().compactMap { ExplorerModel.localItem($0) }
+                    let items = SortingRouter.route(incoming.take(), model: sorting).compactMap { ExplorerModel.localItem($0) }
                     guard !items.isEmpty else { return }
                     showSorting = true
                     showSortingPanel()
@@ -157,7 +157,8 @@ struct ExplorerView: View {
                 HStack(spacing: 0) {
                     // «Spazio sul Thor»: pagina dentro il riquadro delle cartelle, con Indietro (niente popover)
                     folderArea(Group {
-                        if model.showSpace { SpacePage(model: model).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)) }
+                        if model.showPatch { PatchPage(model: model).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)) }
+                        else if model.showSpace { SpacePage(model: model).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)) }
                         else { detail }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity).fontDesign(.rounded))
                     if showSorting {
@@ -764,9 +765,8 @@ struct ContentFilterBar: View {
             // Giochi divisi per gruppo (solo vista a icone).
             if model.viewMode == .icons && !collections.groups.isEmpty {
                 Toggle(isOn: $groupGames) { Text("Gruppi") }
-                    .toggleStyle(.switch)
+                    .toggleStyle(.cartucciaSwitch)
                     .controlSize(.mini)
-                    .tint(Color.cartuccia)
                     .help("Mostra i giochi divisi per gruppo (con la tastiera: Invio o spazio)")
                     .padding(.horizontal, 4)
                     .modifier(BarKeyFocus(id: "toggle.groups"))

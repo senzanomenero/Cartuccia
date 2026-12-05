@@ -199,3 +199,97 @@ struct ConsoleBIOSRow: View {
         }
     }
 }
+
+/// «Copia BIOS dal Mac…» nella voce BIOS della Gestione Salute: scegli i file sul Mac, Cartuccia li riconosce (impronta
+/// MD5 o nome), mostra dove andranno e li copia solo dopo la conferma. Un file diverso già al suo posto si sostituisce
+/// solo se lo dici; file sconosciuti non si copiano. Cartuccia non scarica né fornisce BIOS.
+struct BIOSCopyButton: View {
+    @EnvironmentObject var device: DeviceManager
+    @State private var working = false
+
+    var body: some View {
+        Button(working ? L("Copio…") : L("Copia BIOS dal Mac…")) { Task { await run() } }
+            .controlSize(.small)
+            .disabled(working || device.client == nil)
+            .help(L("Scegli i BIOS che hai sul Mac: Cartuccia li riconosce e li mette nella cartella giusta sul Thor"))
+    }
+
+    struct Pick { let url: URL; let size: Int64; let md5: String; let decision: BIOSCatalog.CopyDecision }
+
+    func run() async {
+        guard let c = device.client else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = L("Scegli i file BIOS da copiare sul Thor")
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        working = true
+        defer { working = false }
+        let health = HealthModel.shared
+        let scan: BIOSView.Scan
+        if let s = health.biosScan { scan = s } else {
+            guard let s = try? await BIOSView.scanThor(c) else { return }
+            scan = s
+        }
+        let systemDir = scan.systemDir.isEmpty ? "/sdcard/RetroArch/system" : scan.systemDir
+        let existing = Dictionary((scan.all + scan.ps2).map { (RemotePath.key($0.path), $0) }, uniquingKeysWith: { a, _ in a })
+        let urls = panel.urls
+        let picks: [Pick] = await Task.detached {
+            urls.compactMap { u -> Pick? in
+                guard let size = (try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? NSNumber)?.int64Value,
+                      size <= 64 << 20, let md5 = try? BIOSCatalog.md5(of: u) else { return nil }
+                let t = BIOSCatalog.copyTarget(fileName: u.lastPathComponent, size: size, md5: md5, systemDir: systemDir)
+                let ex = t.flatMap { existing[RemotePath.key($0.remote)] }
+                return Pick(url: u, size: size, md5: md5, decision: BIOSCatalog.decide(t, md5: md5, existing: ex))
+            }
+        }.value
+        let lib = ConsoleLibrary.shared
+        func console(_ id: String) -> String { lib.folder(named: id)?.displayName ?? id }
+        var lines: [String] = [], todo: [(URL, BIOSCatalog.CopyTarget, Bool)] = []
+        for p in picks {
+            let name = p.url.lastPathComponent
+            switch p.decision {
+            case .copy(let t):
+                todo.append((p.url, t, false))
+                lines.append("✓ \(name) → \(console(t.console))\(t.label.map { " (\($0))" } ?? "") · \(RemotePath.friendly(t.remote))")
+            case .replace(let t):
+                todo.append((p.url, t, true))
+                lines.append(L("⚠︎ \(name) → \(console(t.console)) · sostituisce il file diverso in \(RemotePath.friendly(t.remote))"))
+            case .alreadyThere(let t):
+                lines.append(L("= \(name): già sul Thor (\(console(t.console)))"))
+            case .unknown:
+                lines.append(L("✗ \(name): non è un BIOS che Cartuccia conosce, non lo copio"))
+            }
+        }
+        let a = NSAlert()
+        a.messageText = todo.isEmpty ? L("Niente da copiare") : L("Copiare \(todo.count) BIOS sul Thor?")
+        a.informativeText = lines.joined(separator: "\n")
+        if todo.isEmpty {
+            a.addButton(withTitle: L("OK"))
+            a.runModal()
+            return
+        }
+        a.addButton(withTitle: L("Copia sul Thor"))
+        a.addButton(withTitle: L("Annulla"))
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        var failed: [String] = []
+        for (u, t, replace) in todo {
+            do {
+                try await c.background { cl in
+                    try cl.makeDirectory(RemotePath.parent(t.remote))
+                    try cl.push(u, to: t.remote, existing: replace ? .replace : .fail)
+                }
+                DiagnosticLog.shared.info("bios", "copied \(t.console) bios")
+            } catch {
+                failed.append(u.lastPathComponent)
+            }
+        }
+        await health.refreshBIOS(client: c)
+        if !failed.isEmpty {
+            let e = NSAlert()
+            e.messageText = L("Alcuni BIOS non sono stati copiati")
+            e.informativeText = failed.joined(separator: "\n")
+            e.runModal()
+        }
+    }
+}

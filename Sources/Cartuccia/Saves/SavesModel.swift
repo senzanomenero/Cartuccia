@@ -3,8 +3,8 @@ import CryptoKit
 import ADBKit
 import CartucciaCore
 
-/// Strumento «Salvataggi»: per ogni gioco portatile sul Thor trova i suoi salvataggi (cartella ROM, RetroArch, PokeLock,
-/// PokeDaisy) e quelli dello stesso gioco sul Mac (OpenEmu, DeSmuME), con il riepilogo Pokémon dove si legge.
+/// Strumento «Salvataggi»: per ogni gioco portatile sul Thor trova i suoi salvataggi (cartella ROM, RetroArch,
+/// PokeDaisy e simili) e quelli dello stesso gioco sul Mac (OpenEmu, DeSmuME), con il riepilogo Pokémon dove si legge.
 /// Si può rendere «ufficiale» il salvataggio del Mac: prima copia di sicurezza del Thor sul Mac, poi sovrascrittura,
 /// SOLO dopo conferma. La scansione legge soltanto.
 @MainActor
@@ -15,7 +15,7 @@ final class SavesModel: ObservableObject {
         var id: String { path }
         let path: String          // sul Thor o sul Mac
         let onMac: Bool
-        let place: String         // «RetroArch», «PokeLock», «OpenEmu»…
+        let place: String         // «RetroArch», «PokeDaisy», «OpenEmu»…
         let size: Int64
         let modified: Date
         let summary: PokemonSave.Summary?
@@ -85,7 +85,7 @@ final class SavesModel: ObservableObject {
     }
     var chosenCount: Int { useMacFor.count }
 
-    /// Salvataggi del Thor senza il loro gioco (cartella ROM e RetroArch; le copie di PokeLock/PokeDaisy hanno le loro
+    /// Salvataggi del Thor senza il loro gioco (cartella ROM e RetroArch; le copie di PokeDaisy e simili hanno le loro
     /// ROM e non si toccano). Si possono solo SPOSTARE sul Mac, scelti a mano (niente preselezionato).
     @Published private(set) var orphans: [SaveFile] = []
     @Published var orphanPick = Set<String>()
@@ -137,10 +137,10 @@ final class SavesModel: ObservableObject {
         useMacFor = [:]
         if !Self.demo && !todo.isEmpty { await scan(client: c, root: root) }
         let parts = (todo.isEmpty ? [] : ["\(done) \(done == 1 ? L("salvataggio sostituito") : L("salvataggi sostituiti"))"])
-            + (orphanCount == 0 ? [] : [L("\(moved.0) senza gioco \(moved.0 == 1 ? L("spostato") : L("spostati")) sul Mac (Documenti › Cartuccia › Spostati dal Thor)")])
+            + (orphanCount == 0 ? [] : [L("\(moved.0) senza gioco \(moved.0 == 1 ? L("spostato") : L("spostati")) sul Mac (\(BackupFolders.Part.moved.shownPath))")])
         phase = .done((Self.demo ? L("Anteprima: ") : "") + parts.joined(separator: " · ")
                       + (failed.isEmpty ? "" : L(" · non riusciti: \(failed.joined(separator: ", "))"))
-                      + (Self.demo ? L(". Niente è stato cambiato davvero.") : (todo.isEmpty ? "." : L(". Le copie di prima sono in Documenti › Cartuccia › Backup salvataggi."))))
+                      + (Self.demo ? L(". Niente è stato cambiato davvero.") : (todo.isEmpty ? "." : L(". Le copie di prima sono in \(BackupFolders.Part.saves.shownPath)."))))
     }
     private var autoScanned = Set<String>()
 
@@ -153,6 +153,8 @@ final class SavesModel: ObservableObject {
     static let demo = false
     #endif
     static let romPlace = L("Cartella ROM")
+    static let statesRoot = "/sdcard/RetroArch/states"
+    static let statesPlace = L("RetroArch · stati")
     static let thorRoots: [(String, String)] = [
         ("/sdcard/RetroArch/saves", L("RetroArch")),
         ("/sdcard/Android/data/com.pokelock.app/files/roms", L("PokeLock")),
@@ -163,7 +165,7 @@ final class SavesModel: ObservableObject {
     var macMatches: Int { games.filter { !$0.mac.isEmpty }.count }
 
     static var cacheDir: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("com.senzanomenero.cartuccia/salvataggi", isDirectory: true)
+        BackupFolders.cache.appendingPathComponent("salvataggi", isDirectory: true)
     }
 
     nonisolated static func key(_ fileName: String) -> String {
@@ -261,8 +263,20 @@ final class SavesModel: ObservableObject {
         let allGames = ConsoleLibrary.shared.gameFiles
         if !allGames.isEmpty {
             let known = Set(allGames.map { Self.key($0.name) })
-            orphans = thorSaves.filter { !known.contains($0.key) }.flatMap(\.value)
-                .filter { $0.place == Self.romPlace || $0.place == "RetroArch" }
+            // anche i salvataggi di stato di RetroArch (.state, .stateN, .state.auto e le loro miniature)
+            let stateCmd = "{ find \(AndroidShell.quote(Self.statesRoot))/ -maxdepth 3 -type f -iname '*.state*' \(AndroidShell.skipNewlines) -exec stat -c '%s|%Y|%n' {} + 2>/dev/null\n} ; true"
+            let stateOut = (try? await c.background { try $0.run(stateCmd) }) ?? ""
+            var stateFiles: [String: (Int64, Date)] = [:]
+            for line in stateOut.split(separator: "\n") {
+                let p = line.split(separator: "|", maxSplits: 2)
+                guard p.count == 3, let sz = Int64(p[0]), let t = Double(p[1]) else { continue }
+                stateFiles[String(p[2])] = (sz, Date(timeIntervalSince1970: t))
+            }
+            let orphanStates = OrphanFiles.orphanStates(Array(stateFiles.keys), gameKeys: known, key: Self.key).map { path in
+                SaveFile(path: path, onMac: false, place: Self.statesPlace, size: stateFiles[path]!.0, modified: stateFiles[path]!.1, summary: nil)
+            }
+            orphans = (thorSaves.filter { !known.contains($0.key) }.flatMap(\.value)
+                .filter { $0.place == Self.romPlace || $0.place == "RetroArch" } + orphanStates)
                 .sorted { $0.modified > $1.modified }
             orphanPick.formIntersection(Set(orphans.map(\.id)))
         }
@@ -327,7 +341,7 @@ final class SavesModel: ObservableObject {
     // MARK: rendere ufficiale il salvataggio del Mac (solo dopo conferma)
 
     static var backupFolder: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Cartuccia/Backup salvataggi", isDirectory: true)
+        BackupFolders.location(.saves)
     }
 
     /// Copia il salvataggio del Mac sopra quello scelto del Thor. Prima: copia di sicurezza del Thor sul Mac.
@@ -365,7 +379,7 @@ final class SavesModel: ObservableObject {
             // il più recente (visto nella prova vera)
             _ = try await c.background { try $0.run("touch \(AndroidShell.quote(target.path))") }
             SplashSound.play("confirm", volume: 0.35, setting: "toolSounds")
-            phase = .done(L("Fatto: il salvataggio del Mac è ora quello del Thor (\(target.place)). La copia di prima è in Documenti › Cartuccia › Backup salvataggi › \(stamp)."))
+            phase = .done(L("Fatto: il salvataggio del Mac è ora quello del Thor (\(target.place)). La copia di prima è in \(BackupFolders.Part.saves.shownPath) › \(stamp)."))
             if rescan { await scan(client: c, root: root) }
         } catch {
             phase = .done(L("Non riuscito: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"))

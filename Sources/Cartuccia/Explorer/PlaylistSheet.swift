@@ -73,6 +73,7 @@ struct PlaylistSheet: View {
                 }
                 .frame(minHeight: 160)
                 Toggle("Sposta i dischi in una sottocartella (nel frontend si vede un solo gioco)", isOn: $hideDiscs)
+                    .toggleStyle(.cartucciaCheckbox)
                 Text("Con la playlist l'emulatore cambia disco da solo. Attenzione: RetroArch dà ai salvataggi il nome della playlist, quindi un gioco già iniziato dal singolo disco non ritrova il salvataggio. Se i dischi sono già in Cocoon, spostarli li toglie dalla sua libreria.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
