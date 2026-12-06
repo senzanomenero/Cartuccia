@@ -1,7 +1,8 @@
 <h1><img src="https://github.com/user-attachments/assets/086435ab-04c0-4df7-b486-24fef1df02de" alt="Cartuccia — for Mac" width="650"></h1>
 
-A native macOS app to manage an **AYN Thor** (Android) from a Mac, over USB or Wi‑Fi: files, ROM library, sorting,
-conversions, saves, cleanup, app updates and screen mirroring. English by default, Italian optional.
+**Cartuccia** is a native macOS app to manage your **AYN Thor** from the Mac, over USB or Wi‑Fi.<br>
+Drop ROMs and they land in the right console folder with artwork; browse, clean up and back up the Thor like a Mac disk.<br>
+Nothing on the Thor is deleted or overwritten unless you confirm it. English by default, Italian optional.
 
 <a href="https://github.com/senzanomenero/Cartuccia/releases"><img src="https://github.com/user-attachments/assets/e8982aa4-47a4-4f7d-ae00-c3fc7850c0a1" alt="Download for macOS" height="44"></a>
 
@@ -10,6 +11,10 @@ unlock nothing.
 
 > **Status: 0.2.** Source-available, all rights reserved — see [LICENSE](LICENSE). What changed: [CHANGELOG](CHANGELOG.md).
 > Questions and bug reports: [issues](https://github.com/senzanomenero/Cartuccia/issues).
+
+**Contents:** [Screenshots](#screenshots) · [What it does](#what-it-does) · [FAQ](#faq) · [Safety](#safety) ·
+[Privacy and network](#privacy-and-network) · [How it's made](#how-its-made) · [Install](#install) ·
+[Optional tools](#optional-tools) · [Build](#build) · [Credits and licenses](#credits-and-licenses)
 
 https://github.com/user-attachments/assets/601f5e63-62b7-44c9-9ba6-c1407155fcb2
 
@@ -53,6 +58,35 @@ https://github.com/user-attachments/assets/601f5e63-62b7-44c9-9ba6-c1407155fcb2
   if the cable is pulled out or Cartuccia quits unexpectedly.
 
 It works with any emulator; artwork features are built for the Cocoon and ES‑DE frontends.
+
+## FAQ
+
+**Is it safe for my games and saves?**
+Every tool scans first and changes nothing until you confirm, files are written under a temporary name and renamed only
+once complete, and replacing a save first backs up the Thor's copy on the Mac. Details in [Safety](#safety).
+
+**Why does macOS block it the first time?**
+Cartuccia is not notarized by Apple (that needs a paid developer account). You allow it once, as explained in [Install](#install).
+
+**Does it include or download ROMs, BIOS files or keys?**
+No. It only manages files you already own.
+
+**Do I need Cocoon or ES‑DE?**
+No. Sorting, files, cleanup, saves and the other tools work with any emulator. Artwork features are made for Cocoon and ES‑DE.
+
+**Does it work with other devices, like the AYN Odin?**
+Not yet: Cartuccia is built and tested for the AYN Thor, and other Android devices are ignored.
+
+**Is it open source?**
+It is source-available: you can read the code, check what it does and build it yourself, but not redistribute or modify it.
+See [LICENSE](LICENSE).
+
+**Was it made with AI?**
+Yes, see [How it's made](#how-its-made).
+
+**How do I report a bug or suggest an idea?**
+Open an [issue](https://github.com/senzanomenero/Cartuccia/issues/new/choose): the form asks for your setup. A diagnostic
+log (Cartuccia → Other, then Help → Export Diagnostic Log…) helps a lot.
 
 ## Safety
 

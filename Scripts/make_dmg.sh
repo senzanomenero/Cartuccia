@@ -6,6 +6,10 @@ cd "$(dirname "$0")/.."
 [ -s Resources/thor/nszrs ] || { echo "✗ Resources/thor/nszrs is missing: run Scripts/build_thor_tools.sh" >&2; exit 1; }
 STRICT=1 bash build.sh --universal
 bash Scripts/check_bundle.sh Cartuccia.app
+# Which signature the release carries: the constant "Cartuccia" identity, or ad-hoc when it was not found (see build.sh).
+SIGNED_BY="$(codesign -dvv Cartuccia.app 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+if [ -n "$SIGNED_BY" ]; then echo "→ Release signed by \"$SIGNED_BY\""
+else echo "⚠️  Release signed ad-hoc: macOS will treat every update as a new app (see docs/Firma.md)."; fi
 V="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Cartuccia.app/Contents/Info.plist | tr ' ' '-')"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

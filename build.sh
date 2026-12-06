@@ -194,21 +194,27 @@ STRINGS
 printf '"Send to Thor with Cartuccia" = "Invia al Thor con Cartuccia";\n' > "$APP/Contents/Resources/it.lproj/ServicesMenu.strings"
 
 # Signing identity. A constant identity keeps macOS permissions (Documents, local network, removable volumes) across
-# builds: with ad-hoc signing every build looks like a new app. Set CARTUCCIA_SIGN_IDENTITY to the name of a code-signing
-# certificate in your keychain (see docs/Firma.md); without it, or if it is not found, the build is signed ad-hoc.
+# builds and updates: with ad-hoc signing every build looks like a new app. By default the code-signing identity named
+# "Cartuccia" is used (a self-signed certificate in your keychain, see docs/Firma.md); CARTUCCIA_SIGN_IDENTITY picks
+# another name, and "-" forces ad-hoc. If the identity (certificate + private key) is not found, the build is signed ad-hoc.
+# The first time, macOS asks to let codesign use the key: choose "Always Allow".
+SIGN_NAME="${CARTUCCIA_SIGN_IDENTITY:-Cartuccia}"
 SIGN="-"
-if [ -n "${CARTUCCIA_SIGN_IDENTITY:-}" ]; then
-  if security find-certificate -c "$CARTUCCIA_SIGN_IDENTITY" >/dev/null 2>&1; then
-    SIGN="$CARTUCCIA_SIGN_IDENTITY"
-    echo "→ Signing with \"$SIGN\""
+if [ "$SIGN_NAME" != "-" ]; then
+  # Self-signed certificates are listed as "not trusted" but sign fine. The SHA-1 avoids ambiguity between same-named certificates.
+  SIGN_HASH="$(security find-identity -p codesigning 2>/dev/null \
+    | awk -v n="\"$SIGN_NAME\"" 'index($0, n) && $2 ~ /^[0-9A-F]{40}$/ { print $2; exit }')"
+  if [ -n "$SIGN_HASH" ]; then
+    SIGN="$SIGN_HASH"
+    echo "→ Signing with \"$SIGN_NAME\" ($SIGN_HASH)"
   else
-    echo "⚠️  Certificate \"$CARTUCCIA_SIGN_IDENTITY\" not found in the keychain: signing ad-hoc."
+    echo "⚠️  Signing identity \"$SIGN_NAME\" not found in the keychain: signing ad-hoc."
   fi
 fi
 sign() {   # path
   codesign --force --timestamp=none -s "$SIGN" "$1" || {
     [ "$SIGN" = "-" ] && return 1
-    echo "⚠️  Signing with \"$SIGN\" failed: signing ad-hoc."; SIGN="-"; codesign --force -s - "$1"; }
+    echo "⚠️  Signing with \"$SIGN_NAME\" failed: signing ad-hoc."; SIGN="-"; codesign --force -s - "$1"; }
 }
 
 # Nested code first, then the app. No --deep: Google's signature on adb must stay as it is.

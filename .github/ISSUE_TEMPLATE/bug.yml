@@ -1,0 +1,98 @@
+name: Bug report
+description: Something in Cartuccia doesn't work as expected.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing Cartuccia! A few details about your setup help a lot: the app is tested on one Thor, and yours may be different.
+        **Please don't attach ROMs, BIOS files, keys or save files.**
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What went wrong, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Cartuccia with the Thor connected over USB
+        2. Drop 3 ROMs into Sorting
+        3. Click Transfer
+        4. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Cartuccia version
+      description: Cartuccia → About Cartuccia.
+      placeholder: "0.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: macos
+    attributes:
+      label: macOS
+      options:
+        - macOS 14 Sonoma
+        - macOS 15 Sequoia
+        - macOS 26 Tahoe
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Mac
+      options:
+        - Apple Silicon (M1 or newer)
+        - Intel
+    validations:
+      required: true
+  - type: input
+    id: thor
+    attributes:
+      label: Thor model and Android version
+      placeholder: "Thor Max, Android 13"
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - USB cable
+        - Wi-Fi
+        - Both / not sure
+  - type: dropdown
+    id: storage
+    attributes:
+      label: Storage
+      options:
+        - Internal storage only
+        - Internal storage + microSD
+  - type: dropdown
+    id: frontend
+    attributes:
+      label: Frontend
+      options:
+        - Cocoon
+        - ES-DE
+        - Both
+        - Other / none
+  - type: textarea
+    id: log
+    attributes:
+      label: Diagnostic log (optional)
+      description: |
+        Turn on the log in Cartuccia → Other, reproduce the problem, then choose Help → Export Diagnostic Log… and attach the file here.
+        Personal data is removed from the log, but please read it before attaching.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else
