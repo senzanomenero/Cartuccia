@@ -1669,7 +1669,6 @@
  "Usa «Scegli dal Mac…» o trascina un'immagine sull'anteprima.": "Use “Choose from the Mac…” or drag an image onto the preview.",
  "Uscire da Cartuccia?": "Quit Cartuccia?",
  "Vai": "Go",
- "Vale fino al riavvio del Thor": "Lasts until the Thor restarts",
  "Vedi cosa sistemare": "See what to fix",
  "Vedi i suggerimenti": "See the suggestions",
  "Veloce on/off": "Fast-fwd toggle",
@@ -1990,5 +1989,6 @@
  "Manca una parte di Cartuccia": "Part of Cartuccia is missing",
  "scrcpy manca: scarica di nuovo Cartuccia": "scrcpy is missing: download Cartuccia again",
  "App già all'ultima versione, controllate da Cartuccia": "Apps already on the latest version, checked by Cartuccia",
- "AYN Thor": "AYN Thor"
+ "AYN Thor": "AYN Thor",
+ "Sicurezza: «Attiva Wi‑Fi dal cavo» usa «adb tcpip 5555», quindi il Thor resta in ascolto sulla rete locale (porta 5555) fino al riavvio o a «Spegni Wi‑Fi». Si collega solo un computer già autorizzato sul Thor (chiave RSA del debug USB): usalo solo su reti di cui ti fidi.": "Security: “Turn on Wi‑Fi over the cable” runs “adb tcpip 5555”, so the Thor keeps listening on the local network (port 5555) until it restarts or you choose “Turn off Wi‑Fi”. Only a computer already authorized on the Thor (the USB debugging RSA key) can connect: use it only on networks you trust."
 }

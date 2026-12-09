@@ -1462,6 +1462,7 @@
 "Si sposta" = "Will be moved";
 "Si svuota con la Pulizia" = "Clear it with Cleanup";
 "Si toglie solo il gruppo: i %lld giochi restano sul Thor e in Cocoon." = "Only the group is removed: its %lld games stay on the Thor and in Cocoon.";
+"Sicurezza: «Attiva Wi‑Fi dal cavo» usa «adb tcpip 5555», quindi il Thor resta in ascolto sulla rete locale (porta 5555) fino al riavvio o a «Spegni Wi‑Fi». Si collega solo un computer già autorizzato sul Thor (chiave RSA del debug USB): usalo solo su reti di cui ti fidi." = "Security: “Turn on Wi‑Fi over the cable” runs “adb tcpip 5555”, so the Thor keeps listening on the local network (port 5555) until it restarts or you choose “Turn off Wi‑Fi”. Only a computer already authorized on the Thor (the USB debugging RSA key) can connect: use it only on networks you trust.";
 "Sinistra" = "Left";
 "Sistema" = "System";
 "Smistamento" = "Sorting";
@@ -1673,7 +1674,6 @@
 "Usa «Scegli dal Mac…» o trascina un'immagine sull'anteprima." = "Use “Choose from the Mac…” or drag an image onto the preview.";
 "Uscire da Cartuccia?" = "Quit Cartuccia?";
 "Vai" = "Go";
-"Vale fino al riavvio del Thor" = "Lasts until the Thor restarts";
 "Vedi cosa sistemare" = "See what to fix";
 "Vedi i suggerimenti" = "See the suggestions";
 "Veloce on/off" = "Fast-fwd toggle";

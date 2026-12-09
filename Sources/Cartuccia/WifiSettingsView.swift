@@ -3,6 +3,11 @@ import ADBKit
 
 /// Impostazioni → Wi‑Fi: collegare il Thor senza cavo.
 struct WifiSettingsView: View {
+    /// Cosa comporta `adb tcpip 5555`: detto ovunque si può attivare il Wi‑Fi dal cavo.
+    static var tcpipNotice: String {
+        L("Sicurezza: «Attiva Wi‑Fi dal cavo» usa «adb tcpip 5555», quindi il Thor resta in ascolto sulla rete locale (porta 5555) fino al riavvio o a «Spegni Wi‑Fi». Si collega solo un computer già autorizzato sul Thor (chiave RSA del debug USB): usalo solo su reti di cui ti fidi.")
+    }
+
     @EnvironmentObject var device: DeviceManager
     @State private var address = ""
     @State private var pairAddress = ""
@@ -43,6 +48,8 @@ struct WifiSettingsView: View {
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Attiva Wi‑Fi dal cavo") { run { await device.enableWifiFromUSB() } }
                     .disabled(device.usbDevice == nil || working)
+                Label(Self.tcpipNotice, systemImage: "lock.shield")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             Section("Collega a un indirizzo") {
                 HStack {

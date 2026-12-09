@@ -15,8 +15,8 @@ public final class DiagnosticLog: @unchecked Sendable {
     public let keep: Int
     private let lock = NSLock()
     private let formatter: DateFormatter
-    /// Testi da mascherare in più (es. il seriale del Thor collegato), impostati dall'app.
-    private var secrets: Set<String> = []
+    /// Testi da mascherare in più (es. il seriale del Thor collegato, le chiavi API), impostati dall'app: testo → etichetta.
+    private var secrets: [String: String] = [:]
 
     public init(folder: URL, maxBytes: Int = 1_000_000, keep: Int = 3) {
         self.folder = folder; self.maxBytes = maxBytes; self.keep = max(1, keep)
@@ -28,9 +28,10 @@ public final class DiagnosticLog: @unchecked Sendable {
     public var current: URL { folder.appendingPathComponent("cartuccia.log") }
     func rotated(_ i: Int) -> URL { folder.appendingPathComponent("cartuccia.\(i).log") }
 
-    public func addSecret(_ s: String) {
+    /// `label` è ciò che compare al posto del testo: `<serial>`, `<api-key>`…
+    public func addSecret(_ s: String, label: String = "serial") {
         guard s.count >= 4 else { return }
-        lock.lock(); secrets.insert(s); lock.unlock()
+        lock.lock(); secrets[s] = label; lock.unlock()
     }
 
     /// Toglie dal testo ciò che identifica la persona o il dispositivo.
@@ -39,7 +40,8 @@ public final class DiagnosticLog: @unchecked Sendable {
         t = t.replacingOccurrences(of: #"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b"#, with: "<ip>", options: .regularExpression)
         t = t.replacingOccurrences(of: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, with: "<email>", options: .regularExpression)
         lock.lock(); let s = secrets; lock.unlock()
-        for x in s { t = t.replacingOccurrences(of: x, with: "<serial>") }
+        // prima i testi più lunghi: un segreto che ne contiene un altro non resta a metà
+        for (x, label) in s.sorted(by: { $0.key.count > $1.key.count }) { t = t.replacingOccurrences(of: x, with: "<\(label)>") }
         return t
     }
 

@@ -160,6 +160,28 @@ struct DiagnosticLogTests {
         #expect(t == "~/Documents a <ip> da <email> seriale <serial>")
     }
 
+    @Test func redactsApiKeys() {
+        let log = make()
+        log.addSecret("a1b2c3d4e5f6", label: "api-key")
+        let t = log.redact("GET https://retroachievements.org/API/x.php?u=io&y=a1b2c3d4e5f6 failed")
+        #expect(t == "GET https://retroachievements.org/API/x.php?u=io&y=<api-key> failed")
+    }
+
+    @Test func privateFileIsCreatedWith0600() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PrivateFile-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("chiavi.json")
+        func mode() throws -> Int { (try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as! NSNumber).intValue }
+        try PrivateFile.write(Data("uno".utf8), to: url)
+        #expect(try mode() == 0o600)
+        // sopra un file vecchio leggibile da tutti: il nuovo prende 0600 e il contenuto cambia
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        try PrivateFile.write(Data("due".utf8), to: url)
+        #expect(try mode() == 0o600)
+        #expect(try String(contentsOf: url, encoding: .utf8) == "due")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["chiavi.json"])
+    }
+
     @Test func rotatesAndKeepsAtMostN() throws {
         let log = make(max: 300, keep: 2)
         defer { try? FileManager.default.removeItem(at: log.folder) }

@@ -607,7 +607,7 @@ struct WifiCard: View {
                 case .off:
                     if device.usbDevice != nil {
                         Button("Attiva dal cavo") { run { await device.enableWifiFromUSB() } }.disabled(busy)
-                            .help(busy ? "Aspetta la fine dei trasferimenti" : "Vale fino al riavvio del Thor")
+                            .help(busy ? L("Aspetta la fine dei trasferimenti") : WifiSettingsView.tcpipNotice)
                     }
                     Button("Abbina senza cavo…") { searching = true; device.expectRestart(); finder.start() }.disabled(busy)
                         .help("Sul Thor: Opzioni sviluppatore → «Debug wireless» → «Abbina dispositivo con codice»")

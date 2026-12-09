@@ -112,16 +112,26 @@ final class ArtSources: ObservableObject {
 
     init() {
         if let d = try? Data(contentsOf: Self.keysURL), let k = try? JSONDecoder().decode(Keys.self, from: d) { keys = k }
+        Self.hideFromLog(keys)
         if let d = try? Data(contentsOf: Self.lbInfoURL), let i = try? JSONDecoder().decode(LBInfo.self, from: d) {
             launchBox = .ready(i.date, i.games)
         }
     }
 
     private func saveKeys() {
-        try? FileManager.default.createDirectory(at: RulesStore.directory, withIntermediateDirectories: true)
+        Self.hideFromLog(keys)
         guard let d = try? JSONEncoder().encode(keys) else { return }
-        try? d.write(to: Self.keysURL)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.keysURL.path)
+        try? PrivateFile.write(d, to: Self.keysURL)   // 0600 fin dalla creazione
+    }
+
+    /// Chiavi e nome utente non devono mai comparire nel registro diagnostico, nemmeno dentro un URL scritto per sbaglio.
+    private static func hideFromLog(_ k: Keys) {
+        for key in [k.steamGridKey, k.raKey] {
+            let t = key.trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty { DiagnosticLog.shared.addSecret(t, label: "api-key") }
+        }
+        let user = k.raUser.trimmingCharacters(in: .whitespaces)
+        if !user.isEmpty { DiagnosticLog.shared.addSecret(user, label: "user") }
     }
 
     var launchBoxReady: Bool { if case .ready = launchBox { return true }; return false }

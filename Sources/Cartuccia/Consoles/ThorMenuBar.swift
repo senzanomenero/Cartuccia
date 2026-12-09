@@ -593,7 +593,7 @@ struct ThorMenuBarPanel: View {
             .buttonStyle(.plain)
             .disabled(wifiWorking || (!wifiOn && device.usbDevice == nil))
             .opacity(!wifiOn && device.usbDevice == nil ? 0.45 : 1)
-            .help(wifiNote ?? wifiText)
+            .help(wifiNote ?? (wifiOn ? wifiText : wifiText + "\n\n" + WifiSettingsView.tcpipNotice))
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

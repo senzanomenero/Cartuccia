@@ -99,9 +99,13 @@ final class ConversionCenter: ObservableObject {
         guard !found.isEmpty else {
             throw ADBError.failed(L("Non ho trovato prod.keys sul Thor. Sceglilo dal Mac con «Scegli file…»."))
         }
-        let dest = Self.appKeysURL
-        try await client.background { try $0.pull(found, to: dest) }
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dest.path)
+        // Scaricato in una cartella temporanea privata, poi scritto al suo posto con permessi 0600 fin dalla creazione.
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent("cartuccia-keys-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: work) }
+        let pulled = work.appendingPathComponent("prod.keys")
+        try await client.background { try $0.pull(found, to: pulled) }
+        try PrivateFile.write(try Data(contentsOf: pulled), to: Self.appKeysURL)
         settings.keysPath = nil
         revision += 1
         return found
